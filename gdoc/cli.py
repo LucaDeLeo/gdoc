@@ -165,6 +165,22 @@ def _quote_sheet_title(title: str) -> str:
     return "'" + title.replace("'", "''") + "'"
 
 
+def _is_unqualified_cell_range(range_: str) -> bool:
+    """Only coordinates need a worksheet. Bare names can be explicit targets."""
+    import re
+
+    ref = range_.strip()
+    if "!" in ref or ref.startswith("'"):
+        return False
+    # A colon covers rectangles, whole rows/columns and open-ended ranges.
+    # A single A1 cell has at most three column letters (through ZZZ), so
+    # Sheet1 is a name. Leave range validation to Sheets.
+    if ":" in ref or re.fullmatch(r"\$?[A-Za-z]{1,3}\$?[0-9]+", ref):
+        return True
+    index = r"(?:[0-9]+|\[-?[0-9]+\])"
+    return bool(re.fullmatch(rf"[Rr]{index}[Cc]{index}", ref))
+
+
 def _pad_rows(values: list[list]) -> list[list[str]]:
     """Pad rows to equal width (the API omits trailing empty cells)."""
     width = max((len(r) for r in values), default=0)
@@ -1222,9 +1238,9 @@ def cmd_cells(args) -> int:
 
     from gdoc.api.sheets import get_spreadsheet_meta, write_values
 
-    # An explicit Sheet!A1 range takes precedence over the pasted link.
     range_ = args.range
-    if "!" not in range_ and (gid := extract_sheet_gid(args.doc)) is not None:
+    gid = extract_sheet_gid(args.doc) if _is_unqualified_cell_range(range_) else None
+    if gid is not None:
         from gdoc.api.docs import resolve_tab
 
         sheets = get_spreadsheet_meta(doc_id)["sheets"]

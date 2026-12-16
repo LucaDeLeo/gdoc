@@ -854,7 +854,8 @@ gdoc cells SHEET_ID A1 --append --user-entered -v "=SUM(B:B)"
 
 With a Sheets link, `cells` writes or appends to the linked worksheet for
 ranges like `B2:C2`. A range like `'Data'!B2:C2` explicitly selects Data
-and overrides the link. Both commands honor `gid=0` even after reordering
+and overrides the link. Bare worksheet names and named ranges also take
+precedence. Both commands honor `gid=0` even after reordering
 and report an error if the selected ID is unknown, malformed, or conflicts
 with another `gid` in the link.
 

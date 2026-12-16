@@ -10,7 +10,7 @@ All notable changes to `gdoc` are documented here. This project follows
 
 - `cat` and `cells` now use the worksheet identified by a Sheets link's
   `gid` in the query or fragment, including `gid=0`. Explicit tab flags
-  or a worksheet name in a `cells` range take precedence.
+  or an explicit worksheet or named range in `cells` take precedence.
 - **A Google API disabled in the OAuth client's Cloud project is reported as
   such, not as "Permission denied".** Google answers 403 for both, and most
   403 paths (including every Sheets command) reported `Permission denied:
