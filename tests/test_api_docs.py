@@ -1258,7 +1258,8 @@ def test_document_reads_google_client_status_retries(mocker, name, status, failu
 
     from gdoc.api import docs
 
-    transport = mocker.Mock(spec=httplib2.Http)
+    # Spec the request method too so it can't invent credentials for the client.
+    transport = mocker.create_autospec(httplib2.Http, instance=True)
     transport.request.side_effect = [
         (httplib2.Response({"status": str(status)}), b'{}')
         for _ in range(failures)

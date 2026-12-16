@@ -9,7 +9,7 @@ from typing import Literal
 
 from gdoc import __version__
 from gdoc.revdiff import DEFAULT_CONTEXT, DEFAULT_MIN_COMMON
-from gdoc.util import SPREADSHEET_MIME, AuthError, GdocError
+from gdoc.util import SPREADSHEET_MIME, AuthError, GdocError, extract_sheet_gid
 
 # Google's editor auto-appends ``?tab=t.0`` (the first tab) to every doc URL,
 # so a URL tab of ``t.0`` is treated as ambient noise, not an intentional
@@ -165,6 +165,31 @@ def _quote_sheet_title(title: str) -> str:
     return "'" + title.replace("'", "''") + "'"
 
 
+def _worksheet_from_gid(sheets: list[dict], gid: str) -> dict:
+    """Resolve a URL gid strictly by ID, even for numeric worksheet titles."""
+    from gdoc.api.docs import resolve_tab
+
+    try:
+        return resolve_tab(sheets, gid, by_id=True)
+    except GdocError as e:
+        raise GdocError(f"no worksheet with gid={gid} from the URL", exit_code=3) from e
+
+
+def _is_unqualified_cell_range(ref: str) -> bool:
+    """Only coordinates need a worksheet. Bare names can be explicit targets."""
+    import re
+
+    if "!" in ref or ref.startswith("'"):
+        return False
+    # A colon covers rectangles, whole rows/columns and open-ended ranges.
+    # A single A1 cell has at most three column letters (through ZZZ), so
+    # Sheet1 is a name. Leave range validation to Sheets.
+    if ":" in ref or re.fullmatch(r"\$?[A-Za-z]{1,3}\$?[0-9]+", ref):
+        return True
+    index = r"(?:[0-9]+|\[-?[0-9]+\])"
+    return bool(re.fullmatch(rf"[Rr]{index}[Cc]{index}", ref))
+
+
 def _pad_rows(values: list[list]) -> list[list[str]]:
     """Pad rows to equal width (the API omits trailing empty cells)."""
     width = max((len(r) for r in values), default=0)
@@ -254,6 +279,8 @@ def _cat_sheet(args, doc_id: str, change_info) -> int:
     else:
         if tab:
             target = resolve_tab(sheets, tab)
+        elif (gid := extract_sheet_gid(args.doc)) is not None:
+            target = _worksheet_from_gid(sheets, gid)
         else:
             target = sheets[0]
             if len(sheets) > 1 and not quiet:
@@ -1218,12 +1245,20 @@ def cmd_cells(args) -> int:
     if change_info and change_info.has_conflict:
         print("WARN: doc changed since last read", file=sys.stderr)
 
-    from gdoc.api.sheets import write_values
+    from gdoc.api.sheets import get_spreadsheet_meta, write_values
+
+    range_ = args.range
+    ref = range_.strip()
+    gid = extract_sheet_gid(args.doc) if _is_unqualified_cell_range(ref) else None
+    if gid is not None:
+        sheets = get_spreadsheet_meta(doc_id)["sheets"]
+        target = _worksheet_from_gid(sheets, gid)
+        range_ = f"{_quote_sheet_title(target['title'])}!{ref}"
 
     append = getattr(args, "append", False)
     result = write_values(
         doc_id,
-        args.range,
+        range_,
         rows,
         user_entered=getattr(args, "user_entered", False),
         append=append,
@@ -6116,14 +6151,14 @@ def build_parser() -> GdocArgumentParser:
     )
     cat_tab_group = cat_p.add_mutually_exclusive_group()
     cat_tab_group.add_argument(
-        "--tab", help="Read a specific tab by title or ID (or pass a URL with ?tab=)"
+        "--tab", help="Read a tab by title or ID, overriding URL tab= or Sheets gid="
     )
     cat_tab_group.add_argument(
         "--all-tabs", action="store_true", help="Read all tabs"
     )
     cat_p.add_argument(
         "--range",
-        help="A1 range to read, e.g. B2:D10 (spreadsheets only)",
+        help="A1 range within the selected worksheet, e.g. B2:D10 (Sheets only)",
     )
     cat_p.add_argument(
         "--max-bytes", type=int, default=0,
@@ -6180,10 +6215,10 @@ def build_parser() -> GdocArgumentParser:
         "cells", parents=[output_parent],
         help="Write values into a spreadsheet range",
     )
-    cells_p.add_argument("doc", help="Spreadsheet ID or URL")
+    cells_p.add_argument("doc", help="Spreadsheet ID or URL with optional gid=")
     cells_p.add_argument(
         "range",
-        help="A1 range to write, e.g. B2 or 'Sheet1'!B2:C4",
+        help="A1 range, e.g. B2 uses the URL's gid and 'Sheet1'!B2:C4 overrides it",
     )
     cells_values_group = cells_p.add_mutually_exclusive_group()
     cells_values_group.add_argument(
