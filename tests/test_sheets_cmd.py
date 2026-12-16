@@ -310,10 +310,11 @@ def test_invalid_link_never_reads_or_writes_values(mocker, suffix):
     ))
     read = mocker.patch("gdoc.api.sheets.get_values")
     write = mocker.patch("gdoc.api.sheets.write_values")
-    with pytest.raises(GdocError, match="gid|tab not found") as err:
+    message = "gid=99.*URL" if suffix == "#gid=99" else "gid.*URL"
+    with pytest.raises(GdocError, match=message) as err:
         cmd_cat(_make_args(doc=SHEET_URL + suffix))
     assert err.value.exit_code == 3
-    with pytest.raises(GdocError, match="gid|tab not found") as err:
+    with pytest.raises(GdocError, match=message) as err:
         cmd_cells(_cells_args(doc=SHEET_URL + suffix, value=["Y"]))
     assert err.value.exit_code == 3
     read.assert_not_called()
@@ -324,6 +325,7 @@ class TestCells:
     @pytest.mark.parametrize("range_, append", [
         ("B2", False), ("B2", True), ("$c$5", False), ("R2C3", False),
         ("A1:B2", False), ("A:A", True), ("1:2", False), ("B5:B", False),
+        (" B2 ", False), ("Q4", False),
     ])
     def test_linked_sheet(self, mocker, range_, append):
         mocker.patch("gdoc.notify.pre_flight", return_value=None)
@@ -337,7 +339,7 @@ class TestCells:
             append=append, quiet=True,
         ))
         write.assert_called_once_with(
-            "sheet123", f"'Sam''s data'!{range_}", [["Y"]],
+            "sheet123", f"'Sam''s data'!{range_.strip()}", [["Y"]],
             user_entered=False, append=append,
         )
 

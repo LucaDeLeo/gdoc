@@ -165,11 +165,20 @@ def _quote_sheet_title(title: str) -> str:
     return "'" + title.replace("'", "''") + "'"
 
 
-def _is_unqualified_cell_range(range_: str) -> bool:
+def _worksheet_from_gid(sheets: list[dict], gid: str) -> dict:
+    """Resolve a URL gid strictly by ID, even for numeric worksheet titles."""
+    from gdoc.api.docs import resolve_tab
+
+    try:
+        return resolve_tab(sheets, gid, by_id=True)
+    except GdocError as e:
+        raise GdocError(f"no worksheet with gid={gid} from the URL", exit_code=3) from e
+
+
+def _is_unqualified_cell_range(ref: str) -> bool:
     """Only coordinates need a worksheet. Bare names can be explicit targets."""
     import re
 
-    ref = range_.strip()
     if "!" in ref or ref.startswith("'"):
         return False
     # A colon covers rectangles, whole rows/columns and open-ended ranges.
@@ -271,7 +280,7 @@ def _cat_sheet(args, doc_id: str, change_info) -> int:
         if tab:
             target = resolve_tab(sheets, tab)
         elif (gid := extract_sheet_gid(args.doc)) is not None:
-            target = resolve_tab(sheets, gid, by_id=True)
+            target = _worksheet_from_gid(sheets, gid)
         else:
             target = sheets[0]
             if len(sheets) > 1 and not quiet:
@@ -1239,13 +1248,12 @@ def cmd_cells(args) -> int:
     from gdoc.api.sheets import get_spreadsheet_meta, write_values
 
     range_ = args.range
-    gid = extract_sheet_gid(args.doc) if _is_unqualified_cell_range(range_) else None
+    ref = range_.strip()
+    gid = extract_sheet_gid(args.doc) if _is_unqualified_cell_range(ref) else None
     if gid is not None:
-        from gdoc.api.docs import resolve_tab
-
         sheets = get_spreadsheet_meta(doc_id)["sheets"]
-        target = resolve_tab(sheets, gid, by_id=True)
-        range_ = f"{_quote_sheet_title(target['title'])}!{range_}"
+        target = _worksheet_from_gid(sheets, gid)
+        range_ = f"{_quote_sheet_title(target['title'])}!{ref}"
 
     append = getattr(args, "append", False)
     result = write_values(
@@ -6143,14 +6151,14 @@ def build_parser() -> GdocArgumentParser:
     )
     cat_tab_group = cat_p.add_mutually_exclusive_group()
     cat_tab_group.add_argument(
-        "--tab", help="Read a specific tab by title or ID (or pass a URL with ?tab=)"
+        "--tab", help="Read a tab by title or ID, overriding URL tab= or Sheets gid="
     )
     cat_tab_group.add_argument(
         "--all-tabs", action="store_true", help="Read all tabs"
     )
     cat_p.add_argument(
         "--range",
-        help="A1 range to read, e.g. B2:D10 (spreadsheets only)",
+        help="A1 range within the selected worksheet, e.g. B2:D10 (Sheets only)",
     )
     cat_p.add_argument(
         "--max-bytes", type=int, default=0,
@@ -6207,10 +6215,10 @@ def build_parser() -> GdocArgumentParser:
         "cells", parents=[output_parent],
         help="Write values into a spreadsheet range",
     )
-    cells_p.add_argument("doc", help="Spreadsheet ID or URL")
+    cells_p.add_argument("doc", help="Spreadsheet ID or URL with optional gid=")
     cells_p.add_argument(
         "range",
-        help="A1 range to write, e.g. B2 or 'Sheet1'!B2:C4",
+        help="A1 range, e.g. B2 uses the URL's gid and 'Sheet1'!B2:C4 overrides it",
     )
     cells_values_group = cells_p.add_mutually_exclusive_group()
     cells_values_group.add_argument(

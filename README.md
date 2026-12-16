@@ -854,10 +854,14 @@ gdoc cells SHEET_ID A1 --append --user-entered -v "=SUM(B:B)"
 
 With a Sheets link, `cells` writes or appends to the linked worksheet for
 ranges like `B2:C2`. A range like `'Data'!B2:C2` explicitly selects Data
-and overrides the link. Bare worksheet names and named ranges also take
-precedence. Both commands honor `gid=0` even after reordering
-and report an error if the selected ID is unknown, malformed, or conflicts
-with another `gid` in the link.
+and overrides the link. Worksheet names and named ranges also take
+precedence. Quote worksheet names that look like cell references. For
+example, pass `"'Q4'"` in the shell for the whole worksheet and `Q4` for
+the cell.
+
+When the link selects the worksheet, both commands honor `gid=0` even
+after reordering and report an error for unknown, malformed, or conflicting
+IDs.
 
 Values are written literally by default (`RAW`); use `--user-entered` for
 formulas, dates, and number parsing. The existing OAuth scope already covers

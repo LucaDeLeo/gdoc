@@ -396,6 +396,7 @@ gdoc nest "https://docs.google.com/document/d/DOC/edit?tab=t.abc123" "Bravo"
 it. Without a selection it reads the first worksheet. `cells` writes or
 appends to the linked worksheet for an unqualified range like `A1:B2`.
 An explicit `Data!A1:B2`, worksheet name, or named range overrides the link.
+Quote a worksheet name that looks like a cell reference (`"'Q4'"` in the shell).
 Both commands match `gid` by ID only, including zero.
 Unknown, invalid, or conflicting IDs exit 3
 when the link selects the worksheet.
