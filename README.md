@@ -832,8 +832,9 @@ spreadsheet URL and they read cell values instead of exporting markdown.
 `cat` prints a markdown table by default, TSV with `--plain`, and raw rows
 with `--json`; `--tab` selects a worksheet by title or numeric sheet id
 (the `gid` in the URL), and `--range` limits output to an A1 range.
-Reading defaults to the first worksheet — a stderr hint tells you when more
-tabs exist.
+Paste a Sheets link with `?gid=7` or `#gid=7` to read that worksheet.
+`--tab` and `--all-tabs` override the link. Without a selection, `cat` reads
+the first worksheet and prints a hint to stderr when more tabs exist.
 
 Writes go through `gdoc cells`:
 
@@ -850,6 +851,12 @@ grep done report.tsv | gdoc cells SHEET_ID A2 --stdin
 # Append below the existing table; parse values like the UI would
 gdoc cells SHEET_ID A1 --append --user-entered -v "=SUM(B:B)"
 ```
+
+With a Sheets link, `cells` writes or appends to the linked worksheet for
+ranges like `B2:C2`. A range like `'Data'!B2:C2` explicitly selects Data
+and overrides the link. Both commands honor `gid=0` even after reordering
+and report an error if the selected ID is unknown, malformed, or conflicts
+with another `gid` in the link.
 
 Values are written literally by default (`RAW`); use `--user-entered` for
 formulas, dates, and number parsing. The existing OAuth scope already covers
@@ -963,7 +970,7 @@ One special case: the editor auto-appends `?tab=t.0` to the address bar for the 
 
 Precedence: an explicit `--tab` (or `cat --all-tabs`) always overrides the URL. Combining a URL tab with a whole-document flag is an error (`cat`/`pull --revision`, `write --force-collapse-tabs`) — the message names the URL so you know to drop `?tab=`. Commands that can't target a tab (non-Markdown `export`, revision `diff`, `comments`, `comment`, `images`) ignore a URL tab but print a one-line `NOTE:` to stderr when they do (silent for `t.0`, and under `--quiet`). `push` writes the tab its file's `tab` key names, so it notes a `?tab=` in the file's `gdoc` key the same way.
 
-> **Spreadsheets:** Sheets deep-links use `#gid=<n>`, which `gdoc` does not yet parse — select a worksheet with `--tab`/`--range` instead.
+> [Spreadsheets](#spreadsheets) use `gid` in the query or fragment to select a worksheet for `cat` and `cells`.
 
 ## Byte truncation
 

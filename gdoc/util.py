@@ -5,6 +5,7 @@ import re
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
+from urllib.parse import parse_qsl
 
 
 class GdocError(Exception):
@@ -276,6 +277,24 @@ def build_doc_url(doc_id: str, tab_id: str | None = None) -> str:
     if tab_id:
         url += f"?tab={tab_id}"
     return url
+
+
+def extract_sheet_gid(input_str: str) -> str | None:
+    """Read a Sheets URL's worksheet ID, refusing ambiguous write targets."""
+    before_hash, _, fragment = input_str.strip().partition("#")
+    query = before_hash.partition("?")[2]
+    gid = None
+    for part in (query, fragment):
+        for key, value in parse_qsl(part.replace("&amp;", "&"), keep_blank_values=True):
+            if key != "gid":
+                continue
+            if not re.fullmatch(r"[0-9]+", value):
+                raise GdocError(f"invalid gid in URL: {value!r}", exit_code=3)
+            value = value.lstrip("0") or "0"
+            if gid is not None and gid != value:
+                raise GdocError("conflicting gid values in URL", exit_code=3)
+            gid = value
+    return gid
 
 
 def extract_doc_ref(input_str: str) -> tuple[str, str | None]:

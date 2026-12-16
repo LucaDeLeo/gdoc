@@ -390,6 +390,15 @@ gdoc nest "https://docs.google.com/document/d/DOC/edit?tab=t.abc123" "Bravo"
   `comments`, `comment`, `images`) ignore a URL tab and print a stderr `NOTE:`
   saying so; `push` writes its file's `tab` and notes a `?tab=` in its `gdoc` key.
 
+### Sheets URLs (`?gid=` or `#gid=`)
+
+`cat` reads the linked worksheet unless `--tab` or `--all-tabs` overrides
+it. Without a selection it reads the first worksheet. `cells` writes or
+appends to the linked worksheet for an unqualified range like `A1:B2`.
+An explicit `Data!A1:B2` overrides the link. Both commands match `gid`
+by ID only, including zero. Unknown, invalid, or conflicting IDs exit 3
+when the link selects the worksheet.
+
 ## Error Handling
 
 ```

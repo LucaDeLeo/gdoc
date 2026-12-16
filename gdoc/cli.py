@@ -9,7 +9,7 @@ from typing import Literal
 
 from gdoc import __version__
 from gdoc.revdiff import DEFAULT_CONTEXT, DEFAULT_MIN_COMMON
-from gdoc.util import SPREADSHEET_MIME, AuthError, GdocError
+from gdoc.util import SPREADSHEET_MIME, AuthError, GdocError, extract_sheet_gid
 
 # Google's editor auto-appends ``?tab=t.0`` (the first tab) to every doc URL,
 # so a URL tab of ``t.0`` is treated as ambient noise, not an intentional
@@ -254,6 +254,8 @@ def _cat_sheet(args, doc_id: str, change_info) -> int:
     else:
         if tab:
             target = resolve_tab(sheets, tab)
+        elif (gid := extract_sheet_gid(args.doc)) is not None:
+            target = resolve_tab(sheets, gid, by_id=True)
         else:
             target = sheets[0]
             if len(sheets) > 1 and not quiet:
@@ -1218,12 +1220,21 @@ def cmd_cells(args) -> int:
     if change_info and change_info.has_conflict:
         print("WARN: doc changed since last read", file=sys.stderr)
 
-    from gdoc.api.sheets import write_values
+    from gdoc.api.sheets import get_spreadsheet_meta, write_values
+
+    # An explicit Sheet!A1 range takes precedence over the pasted link.
+    range_ = args.range
+    if "!" not in range_ and (gid := extract_sheet_gid(args.doc)) is not None:
+        from gdoc.api.docs import resolve_tab
+
+        sheets = get_spreadsheet_meta(doc_id)["sheets"]
+        target = resolve_tab(sheets, gid, by_id=True)
+        range_ = f"{_quote_sheet_title(target['title'])}!{range_}"
 
     append = getattr(args, "append", False)
     result = write_values(
         doc_id,
-        args.range,
+        range_,
         rows,
         user_entered=getattr(args, "user_entered", False),
         append=append,

@@ -19,6 +19,7 @@ from gdoc.notify import ChangeInfo
 from gdoc.util import GdocError
 
 SHEET_MIME = "application/vnd.google-apps.spreadsheet"
+SHEET_URL = "https://docs.google.com/spreadsheets/d/sheet123/edit"
 
 
 @pytest.fixture(autouse=True)
@@ -85,6 +86,23 @@ class TestFormatters:
 
 
 class TestCatSheet:
+    @pytest.mark.parametrize("suffix, title", [
+        ("?gid=7", "Data"),
+        ("#gid=7&range=A1", "Data"),
+        ("?usp=sharing&amp;gid=7#gid=7", "Data"),
+        ("?gid=0", "Original"),
+        ("?usp=sharing", "First"),
+    ])
+    def test_linked_sheet(self, mocker, suffix, title):
+        mocker.patch("gdoc.notify.pre_flight", return_value=None)
+        mocker.patch("gdoc.state.update_state_after_command")
+        mocker.patch("gdoc.api.sheets.get_spreadsheet_meta", return_value=_meta(
+            _sheet(5, "First"), _sheet(0, "Original", 1), _sheet(7, "Data", 2),
+        ))
+        read = mocker.patch("gdoc.api.sheets.get_values", return_value={"values": []})
+        cmd_cat(_make_args(doc=SHEET_URL + suffix, range="B2:C3", quiet=True))
+        read.assert_called_once_with("sheet123", f"'{title}'!B2:C3")
+
     @patch("gdoc.state.update_state_after_command")
     @patch("gdoc.notify.pre_flight", return_value=None)
     @patch("gdoc.api.sheets.get_values")
@@ -125,7 +143,7 @@ class TestCatSheet:
     def test_tab_and_range(self, mock_meta, mock_values, _pf, _update, capsys):
         mock_meta.return_value = _meta(_sheet(), _sheet(id=7, title="Data", index=1))
         mock_values.return_value = {"range": "Data!B2:C3", "values": [["1", "2"]]}
-        cmd_cat(_make_args(tab="data", range="B2:C3"))
+        cmd_cat(_make_args(doc=SHEET_URL + "#gid=0", tab="data", range="B2:C3"))
         mock_values.assert_called_once_with("sheet123", "'Data'!B2:C3")
 
     @patch("gdoc.state.update_state_after_command")
@@ -181,7 +199,7 @@ class TestCatSheet:
             {"range": "Sheet1!A1", "values": [["a"]]},
             {"range": "Two!A1", "values": [["b"]]},
         ]
-        cmd_cat(_make_args(all_tabs=True))
+        cmd_cat(_make_args(doc=SHEET_URL + "?gid=99", all_tabs=True))
         out = capsys.readouterr().out
         assert "=== Tab: Sheet1 ===" in out
         assert "=== Tab: Two ===" in out
@@ -283,7 +301,51 @@ def _cells_args(**overrides):
     return SimpleNamespace(**defaults)
 
 
+@pytest.mark.parametrize("suffix", ["#gid=99", "?gid=0#gid=99", "?gid=", "#gid=0x"])
+def test_invalid_link_never_reads_or_writes_values(mocker, suffix):
+    mocker.patch("gdoc.notify.pre_flight", return_value=None)
+    mocker.patch("gdoc.api.sheets.get_spreadsheet_meta", return_value=_meta(
+        _sheet(0, "99"),  # A numeric title must not capture an unknown ID.
+    ))
+    read = mocker.patch("gdoc.api.sheets.get_values")
+    write = mocker.patch("gdoc.api.sheets.write_values")
+    with pytest.raises(GdocError, match="gid|tab not found") as err:
+        cmd_cat(_make_args(doc=SHEET_URL + suffix))
+    assert err.value.exit_code == 3
+    with pytest.raises(GdocError, match="gid|tab not found") as err:
+        cmd_cells(_cells_args(doc=SHEET_URL + suffix, value=["Y"]))
+    assert err.value.exit_code == 3
+    read.assert_not_called()
+    write.assert_not_called()
+
+
 class TestCells:
+    @pytest.mark.parametrize("append", [False, True])
+    def test_linked_sheet(self, mocker, append):
+        mocker.patch("gdoc.notify.pre_flight", return_value=None)
+        mocker.patch("gdoc.state.update_state_after_command")
+        mocker.patch("gdoc.api.sheets.get_spreadsheet_meta", return_value=_meta(
+            _sheet(7, "First"), _sheet(0, "Sam's data", 1),
+        ))
+        write = mocker.patch("gdoc.api.sheets.write_values")
+        cmd_cells(_cells_args(
+            doc=SHEET_URL + "#gid=0", value=["Y"], append=append, quiet=True,
+        ))
+        write.assert_called_once_with(
+            "sheet123", "'Sam''s data'!B2", [["Y"]], user_entered=False, append=append,
+        )
+
+    def test_explicit_sheet_overrides_link(self, mocker):
+        mocker.patch("gdoc.notify.pre_flight", return_value=None)
+        mocker.patch("gdoc.state.update_state_after_command")
+        meta = mocker.patch("gdoc.api.sheets.get_spreadsheet_meta")
+        write = mocker.patch("gdoc.api.sheets.write_values")
+        cmd_cells(_cells_args(
+            doc=SHEET_URL + "?gid=7", range="'Other data'!A1", value=["Y"],
+        ))
+        meta.assert_not_called()
+        assert write.call_args.args[1] == "'Other data'!A1"
+
     @patch("gdoc.state.update_state_after_command")
     @patch("gdoc.notify.pre_flight", return_value=None)
     @patch("gdoc.api.sheets.write_values")
