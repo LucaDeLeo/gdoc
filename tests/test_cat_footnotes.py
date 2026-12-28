@@ -171,6 +171,23 @@ class TestRenderer:
             == "1\t2[^1]\n\n[^1]: A cell note.\n"
         assert get_tab_text(tab, markdown=True) == "1\t2\n"
 
+    def test_only_the_separator_space_is_dropped(self):
+        """Docs' one space after the footnote number goes; the author's
+        whitespace in a later run stays."""
+        tab = flatten_tabs([{
+            "tabProperties": {"tabId": "t.0", "title": "Tab 1", "index": 0},
+            "documentTab": {
+                "body": {"content": [_para(_run("A"), _ref("f", "1"),
+                                           _run("\n"))]},
+                "footnotes": {"f": {"content": [_para(
+                    _run(" "),
+                    _run("  code\n", weightedFontFamily={
+                        "fontFamily": "Courier New"}))]}},
+            },
+        }])[0]
+        assert get_tab_text(tab, markdown=True, footnotes=[]) \
+            == "A[^1]\n\n[^1]: `  code`\n"
+
     def test_plain_text_ignores_footnotes(self):
         tab = flatten_tabs([_first_tab()])[0]
         assert get_tab_text(tab, markdown=False, footnotes=[]) \

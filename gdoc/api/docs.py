@@ -1483,13 +1483,16 @@ def _footnote_definition(tab: dict, number: int, footnote_id: str) -> str:
     # Docs starts a footnote's text with a space after its number.
     first = next((element["paragraph"] for element in content
                   if "paragraph" in element), {})
+    # Only that one space goes: any further whitespace is the author's.
     for element in first.get("elements", []):
         run = element.get("textRun")
         if run is None:
             break
-        run["content"] = run.get("content", "").lstrip(" ")
-        if run["content"]:
-            break
+        if not run.get("content"):
+            continue
+        if run["content"].startswith(" "):
+            run["content"] = run["content"][1:]
+        break
     text = _tab_text({
         "body": {"content": content},
         "lists": tab.get("lists", {}),
