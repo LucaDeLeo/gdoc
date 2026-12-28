@@ -6,6 +6,8 @@ All notable changes to `gdoc` are documented here. This project follows
 
 ## [Unreleased]
 
+## [0.25.0] — 2026-12-28
+
 ### Added
 
 - **`cat --footnotes`** shows a tab's footnotes, which the native Markdown
