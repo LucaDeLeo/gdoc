@@ -391,6 +391,17 @@ gdoc nest "https://docs.google.com/document/d/DOC/edit?tab=t.abc123" "Bravo"
   `comments`, `comment`, `images`) ignore a URL tab and print a stderr `NOTE:`
   saying so; `push` writes its file's `tab` and notes a `?tab=` in its `gdoc` key.
 
+### Sheets URLs (`?gid=` or `#gid=`)
+
+`cat` reads the linked worksheet unless `--tab` or `--all-tabs` overrides
+it. Without a selection it reads the first worksheet. `cells` writes or
+appends to the linked worksheet for an unqualified range like `A1:B2`.
+An explicit `Data!A1:B2`, worksheet name, or named range overrides the link.
+Quote a worksheet name that looks like a cell reference (`"'Q4'"` in the shell).
+Both commands match `gid` by ID only, including zero.
+Unknown, invalid, or conflicting IDs exit 3
+when the link selects the worksheet.
+
 ## Error Handling
 
 ```
@@ -402,7 +413,16 @@ ERR: no match found for "text not in doc"
 
 $ gdoc edit 1aBc "common word" "new"
 ERR: multiple matches (3 found). Use --all to replace all occurrences.
+
+$ gdoc cat SHEET_ID   # Sheets API not enabled in the OAuth client's project
+ERR: Google Sheets API is disabled for this OAuth client's Cloud project. Enable it: https://console.developers.google.com/apis/api/sheets.googleapis.com/overview?project=N (if you just enabled it, wait a few minutes and retry)
 ```
+
+A disabled API is a setup problem in the Cloud project of the OAuth client
+gdoc is using (`GDOC_CLIENT_ID`/`GDOC_CLIENT_SECRET`, `GDOC_CLIENT_CREDENTIALS`
+or `credentials.json`, whichever is active), not a sharing problem. The link
+Google returns already names that project; enable the API there (README setup
+step 2). `Permission denied: <id>` is reserved for other 403s.
 
 Exit codes: 0=success, 1=API error, 2=auth error, 3=usage error
 (`diff` is the exception: exit 1 means the contents differ, like `diff(1)`)

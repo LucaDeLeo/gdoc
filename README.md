@@ -41,7 +41,7 @@ Other commands never auto-update — they print a notice to stderr (at most once
 ## Setup
 
 1. Create a project in the [Google Cloud Console](https://console.cloud.google.com/)
-2. Enable the **Google Drive API** and **Google Docs API**
+2. Enable the **Google Drive API**, **Google Docs API** and **Google Sheets API**
 3. Create **OAuth 2.0 credentials** (Desktop application type)
 4. Download the credentials JSON and place it at `~/.config/gdoc/credentials.json`
 5. Authenticate:
@@ -70,9 +70,10 @@ gdoc auth --set-default pete@example.com
 ### Org-wide setup (shared OAuth client)
 
 For company rollouts, an admin creates **one** Google Cloud project with an
-**Internal** OAuth consent screen and a Desktop-app OAuth client, then
-distributes that client file so users never touch the Cloud Console. Each
-user authenticates with one command. `gdoc` accepts the client config from
+**Internal** OAuth consent screen and a Desktop-app OAuth client, enables the
+Drive, Docs and Sheets APIs in that project, then distributes that client
+file so users never touch the Cloud Console. Each user authenticates with one
+command. `gdoc` accepts the client config from
 any of these sources (first match wins):
 
 1. `GDOC_CLIENT_ID` + `GDOC_CLIENT_SECRET` — env vars (set via MDM/dotfiles)
@@ -832,8 +833,9 @@ spreadsheet URL and they read cell values instead of exporting markdown.
 `cat` prints a markdown table by default, TSV with `--plain`, and raw rows
 with `--json`; `--tab` selects a worksheet by title or numeric sheet id
 (the `gid` in the URL), and `--range` limits output to an A1 range.
-Reading defaults to the first worksheet — a stderr hint tells you when more
-tabs exist.
+Paste a Sheets link with `?gid=7` or `#gid=7` to read that worksheet.
+`--tab` and `--all-tabs` override the link. Without a selection, `cat` reads
+the first worksheet and prints a hint to stderr when more tabs exist.
 
 Writes go through `gdoc cells`:
 
@@ -851,9 +853,21 @@ grep done report.tsv | gdoc cells SHEET_ID A2 --stdin
 gdoc cells SHEET_ID A1 --append --user-entered -v "=SUM(B:B)"
 ```
 
+With a Sheets link, `cells` writes or appends to the linked worksheet for
+ranges like `B2:C2`. A range like `'Data'!B2:C2` explicitly selects Data
+and overrides the link. Worksheet names and named ranges also take
+precedence. Quote worksheet names that look like cell references. For
+example, pass `"'Q4'"` in the shell for the whole worksheet and `Q4` for
+the cell.
+
+When the link selects the worksheet, both commands honor `gid=0` even
+after reordering and report an error for unknown, malformed, or conflicting
+IDs.
+
 Values are written literally by default (`RAW`); use `--user-entered` for
 formulas, dates, and number parsing. The existing OAuth scope already covers
-the Sheets API, so no re-authentication is needed.
+the Sheets API, so no re-authentication is needed, but the **Google Sheets
+API** must be enabled in the OAuth client's Cloud project (setup step 2).
 
 ## Annotated view
 
@@ -969,7 +983,7 @@ One special case: the editor auto-appends `?tab=t.0` to the address bar for the 
 
 Precedence: an explicit `--tab` (or `cat --all-tabs`) always overrides the URL. Combining a URL tab with a whole-document flag is an error (`cat`/`pull --revision`, `write --force-collapse-tabs`) — the message names the URL so you know to drop `?tab=`. Commands that can't target a tab (non-Markdown `export`, revision `diff`, `comments`, `comment`, `images`) ignore a URL tab but print a one-line `NOTE:` to stderr when they do (silent for `t.0`, and under `--quiet`). `push` writes the tab its file's `tab` key names, so it notes a `?tab=` in the file's `gdoc` key the same way.
 
-> **Spreadsheets:** Sheets deep-links use `#gid=<n>`, which `gdoc` does not yet parse — select a worksheet with `--tab`/`--range` instead.
+> [Spreadsheets](#spreadsheets) use `gid` in the query or fragment to select a worksheet for `cat` and `cells`.
 
 ## Byte truncation
 
@@ -1348,6 +1362,17 @@ gdoc edit DOC "old" "new"  # ERR: command not allowed: edit
 Exception: `gdoc diff` follows `diff(1)` semantics — exit 1 means the contents differ, 0 means identical.
 
 Errors always print `ERR: <message>` to stderr, even in `--json` mode.
+
+When a Google API isn't enabled in the OAuth client's Cloud project, Google
+answers 403 just as it does for a file you can't access. `gdoc` tells the two
+apart: a disabled API exits 1 with `ERR: <API name> is disabled for this OAuth
+client's Cloud project. Enable it: <link> ...`; re-running `gdoc auth` doesn't
+fix it. One exception: `cat --comments` reads live comment anchors through the
+Docs API only as an optional extra, so a disabled Docs API there prints the
+same text as a `WARN:`, places comments by quoted text, and exits 0. Other
+403s keep their existing messages, usually `ERR: Permission denied: <id>`
+(most often missing access, though Google also uses 403 for some quota and
+rate limits).
 
 ## Configuration
 
