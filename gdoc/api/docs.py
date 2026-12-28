@@ -730,14 +730,22 @@ def set_page_mode(doc_id: str, pageless: bool) -> None:
         _translate_http_error(e, doc_id)
 
 
-def _extract_paragraphs_text(content: list[dict]) -> str:
-    """Extract concatenated text from body content paragraph elements."""
+def _extract_paragraphs_text(content: list[dict],
+                             footnote_labels: bool = False) -> str:
+    """Extract concatenated text from body content paragraph elements.
+
+    With *footnote_labels*, a footnote reference labelled by
+    ``_label_footnote_references`` reads as its ``[^n]`` label.
+    """
     parts = []
     for element in content:
         paragraph = element.get("paragraph")
         if paragraph is None:
             continue
         for pe in paragraph.get("elements", []):
+            if footnote_labels and "_markdown_footnote_label" in pe:
+                parts.append(f"[^{pe['_markdown_footnote_label']}]")
+                continue
             text_run = pe.get("textRun")
             if text_run is None:
                 continue
@@ -1776,7 +1784,12 @@ def _tab_text(tab: dict, markdown: bool = False,
                 cells = []
                 for cell in row.get("tableCells", []):
                     cell_content = cell.get("content", [])
-                    cell_text = _extract_paragraphs_text(cell_content).strip()
+                    # A table pipe Markdown can't hold (merged cells) falls
+                    # back to tab-joined text; keep its footnote references.
+                    cell_text = _extract_paragraphs_text(
+                        cell_content,
+                        footnote_labels=markdown and footnotes is not None,
+                    ).strip()
                     cells.append(cell_text)
                 parts.append("\t".join(cells) + "\n")
     flush_code()

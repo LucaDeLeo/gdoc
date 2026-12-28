@@ -148,6 +148,29 @@ class TestRenderer:
             == _second(4, 5)
         assert numbered == ["fa", "fb", "fc", "fd", "fe"]
 
+    def test_merged_table_fallback_keeps_references(self):
+        """A table pipe Markdown can't hold falls back to tab-joined text,
+        which keeps its footnote references when footnotes are shown."""
+        tab = flatten_tabs([{
+            "tabProperties": {"tabId": "t.0", "title": "Tab 1", "index": 0},
+            "documentTab": {
+                "body": {"content": [
+                    {"table": {"rows": 1, "columns": 2, "tableRows": [
+                        {"tableCells": [
+                            {"content": [_para(_run("1\n"))],
+                             "tableCellStyle": {"columnSpan": 2}},
+                            {"content": [_para(_run("2"), _ref("fb", "1"),
+                                               _run("\n"))]},
+                        ]},
+                    ]}},
+                ]},
+                "footnotes": {"fb": _footnote(" A cell note.")},
+            },
+        }])[0]
+        assert get_tab_text(tab, markdown=True, footnotes=[]) \
+            == "1\t2[^1]\n\n[^1]: A cell note.\n"
+        assert get_tab_text(tab, markdown=True) == "1\t2\n"
+
     def test_plain_text_ignores_footnotes(self):
         tab = flatten_tabs([_first_tab()])[0]
         assert get_tab_text(tab, markdown=False, footnotes=[]) \
