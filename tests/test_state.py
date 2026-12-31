@@ -103,6 +103,8 @@ class TestUpdateStateAfterCommand:
             "preflight_timestamp": "2025-01-20T14:30:00.000000Z",
             "all_comment_ids": ["c1", "c2"],
             "all_resolved_ids": ["c2"],
+            "current_revision_id": "",
+            "saved_revision_id": None,
         }
         defaults.update(overrides)
         return SimpleNamespace(**defaults)
@@ -442,6 +444,8 @@ class TestCommentStatePatch:
             "preflight_timestamp": "2025-01-20T14:30:00.000000Z",
             "all_comment_ids": ["c1", "c2"],
             "all_resolved_ids": ["c2"],
+            "current_revision_id": "",
+            "saved_revision_id": None,
         }
         defaults.update(overrides)
         return SimpleNamespace(**defaults)

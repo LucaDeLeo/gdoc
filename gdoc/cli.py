@@ -9,7 +9,13 @@ from typing import Literal
 
 from gdoc import __version__
 from gdoc.revdiff import DEFAULT_CONTEXT, DEFAULT_MIN_COMMON
-from gdoc.util import SPREADSHEET_MIME, AuthError, GdocError, extract_sheet_gid
+from gdoc.util import (
+    DOC_MIME,
+    SPREADSHEET_MIME,
+    AuthError,
+    GdocError,
+    extract_sheet_gid,
+)
 
 # Google's editor auto-appends ``?tab=t.0`` (the first tab) to every doc URL,
 # so a URL tab of ``t.0`` is treated as ambient noise, not an intentional
@@ -109,12 +115,7 @@ def _warn_if_tab_changed(
     if state is not None:
         seen = (state.read_revision_ids.get(tab_id)
                 or state.limited_read_revision_ids.get(tab_id))
-    changed = (
-        bool(seen) and bool(revision_id) and seen != revision_id
-    ) or (
-        change_info.last_read_version is not None and change_info.has_conflict
-    )
-    if changed:
+    if seen and revision_id and seen != revision_id:
         print("WARN: doc changed since last read", file=sys.stderr)
 
 
@@ -953,6 +954,7 @@ def cmd_add_tab(args) -> int:
     result = add_tab(doc_id, title)
     tab_id = result["tabId"]
 
+    command_revision = _revision_after_write(doc_id, change_info)
     from gdoc.api.drive import version_after_write
     command_version = version_after_write(doc_id)
 
@@ -982,7 +984,7 @@ def cmd_add_tab(args) -> int:
     from gdoc.state import update_state_after_command
     update_state_after_command(
         doc_id, change_info, command="add-tab", quiet=quiet,
-        command_version=command_version,
+        command_version=command_version, command_revision=command_revision,
     )
 
     return 0
@@ -1022,9 +1024,10 @@ def cmd_rename_tab(args) -> int:
     }
     if covered:
         acknowledged = rename_tab(doc_id, tab_id, title, revision_id=revision_id)
-        _record_targeted_write(doc_id, revision_id, acknowledged)
+        _record_targeted_write(doc_id, change_info, revision_id, acknowledged)
     else:
-        rename_tab(doc_id, tab_id, title)
+        acknowledged = rename_tab(doc_id, tab_id, title)
+        _record_revision(doc_id, change_info, revision_id, acknowledged)
 
     # The rename is done at this point. A failure of the follow-up version
     # lookup must not report it as failed (a retry by the old title would
@@ -1190,7 +1193,7 @@ def cmd_insert(args) -> int:
 
     # Record the acknowledged write before any optional follow-up lookup.
     _record_acknowledged_write(
-        doc_id,
+        doc_id, change_info=change_info,
         input_revision_id=result.get(
             "input_revision_id", document.get("revisionId", ""),
         ),
@@ -1834,7 +1837,8 @@ def cmd_edit(args) -> int:
 
     # Record the acknowledged write before any optional follow-up lookup.
     _record_acknowledged_write(
-        doc_id, input_revision_id=result_details.get("input_revision_id", ""),
+        doc_id, change_info=plan.change_info,
+        input_revision_id=result_details.get("input_revision_id", ""),
         acknowledged_revision_id=result_details.get("acknowledged_revision_id", ""),
         rebased=result_details.get("rebased", False),
     )
@@ -1929,7 +1933,9 @@ def cmd_suggest(args) -> int:
         expected_token_identity=read_identity, body=plan.replacement_source,
     )
 
-    _record_targeted_write(doc_id, plan.revision_id, result.acknowledged_revision_id)
+    _record_targeted_write(
+        doc_id, plan.change_info, plan.revision_id, result.acknowledged_revision_id,
+    )
 
     # The suggestion is saved and verified at this point. A failure of the
     # follow-up version lookup must not turn that into an ordinary error
@@ -2075,8 +2081,9 @@ def cmd_nest(args) -> int:
     last = locate_item(body, args.to) if args.to is not None else first
     plan = plan_nesting(document_tab, tab_id, first, last, delta)
 
+    acknowledged = ""
     try:
-        batch_update_pinned(doc_id, plan.requests, revision_id)
+        acknowledged = batch_update_pinned(doc_id, plan.requests, revision_id)
     except StaleRevisionError:
         # The HTTP client resends a POST once when the connection drops
         # without a reply; if Google applied the first attempt, the resend
@@ -2107,6 +2114,8 @@ def cmd_nest(args) -> int:
         )
     else:
         resent = None
+
+    _record_revision(doc_id, change_info, revision_id, acknowledged)
 
     # From here the change is saved. A failed follow-up read must not be
     # reported as a failed write: a caller that retried would move the
@@ -2686,7 +2695,8 @@ def _write_native_markdown(
         doc_id, change_info, command=command, quiet=quiet, command_version=version,
     )
     _record_acknowledged_write(
-        doc_id, input_revision_id=details.get("input_revision_id", revision),
+        doc_id, change_info=change_info,
+        input_revision_id=details.get("input_revision_id", revision),
         acknowledged_revision_id=acknowledged,
         replaced_tab_ids=[selected["id"]], rebased=details.get("rebased", False),
         image_reference_ids=details.get("image_reference_ids"),
@@ -3806,6 +3816,7 @@ def cmd_comment(args) -> int:
         if quote:
             print(f"Comment created unanchored: {resolution.detail}", file=sys.stderr)
 
+    command_revision = _revision_after_write(doc_id, change_info)
     from gdoc.api.drive import version_after_write
     command_version = version_after_write(doc_id)
 
@@ -3840,7 +3851,7 @@ def cmd_comment(args) -> int:
 
     _update_state_after_write(
         doc_id, change_info, command="comment", quiet=quiet,
-        command_version=command_version,
+        command_version=command_version, command_revision=command_revision,
         comment_state_patch={"add_comment_id": new_id},
     )
 
@@ -3945,6 +3956,7 @@ def _native_reply(
     )
     post_id = post.get("postId", "")
 
+    command_revision = _revision_after_write(doc_id, change_info)
     command_version = _post_write_version(doc_id)
 
     from gdoc.format import format_json, get_output_mode
@@ -3978,7 +3990,8 @@ def _native_reply(
     patch = None if suggestion else {"add_comment_id": thread_id}
     _record_native_write(
         doc_id, change_info, command="reply", quiet=quiet,
-        command_version=command_version, comment_state_patch=patch,
+        command_version=command_version, command_revision=command_revision,
+        comment_state_patch=patch,
     )
     return 0
 
@@ -4009,6 +4022,7 @@ def cmd_reply(args) -> int:
     result = create_reply(doc_id, comment_id, content=args.text)
     reply_id = result["id"]
 
+    command_revision = _revision_after_write(doc_id, change_info)
     from gdoc.api.drive import version_after_write
     command_version = version_after_write(doc_id)
 
@@ -4024,7 +4038,7 @@ def cmd_reply(args) -> int:
 
     _update_state_after_write(
         doc_id, change_info, command="reply", quiet=quiet,
-        command_version=command_version,
+        command_version=command_version, command_revision=command_revision,
         comment_state_patch={"add_comment_id": comment_id},
     )
 
@@ -4044,6 +4058,7 @@ def cmd_resolve(args) -> int:
     from gdoc.api.comments import create_reply
     create_reply(doc_id, comment_id, content=message, action="resolve")
 
+    command_revision = _revision_after_write(doc_id, change_info)
     from gdoc.api.drive import version_after_write
     command_version = version_after_write(doc_id)
 
@@ -4059,7 +4074,7 @@ def cmd_resolve(args) -> int:
 
     _update_state_after_write(
         doc_id, change_info, command="resolve", quiet=quiet,
-        command_version=command_version,
+        command_version=command_version, command_revision=command_revision,
         comment_state_patch={"add_comment_id": comment_id, "add_resolved_id": comment_id},
     )
 
@@ -4078,6 +4093,7 @@ def cmd_reopen(args) -> int:
     from gdoc.api.comments import create_reply
     create_reply(doc_id, comment_id, action="reopen")
 
+    command_revision = _revision_after_write(doc_id, change_info)
     from gdoc.api.drive import version_after_write
     command_version = version_after_write(doc_id)
 
@@ -4093,7 +4109,7 @@ def cmd_reopen(args) -> int:
 
     _update_state_after_write(
         doc_id, change_info, command="reopen", quiet=quiet,
-        command_version=command_version,
+        command_version=command_version, command_revision=command_revision,
         comment_state_patch={"add_comment_id": comment_id, "remove_resolved_id": comment_id},
     )
 
@@ -4141,6 +4157,7 @@ def cmd_delete_comment(args) -> int:
     from gdoc.api.comments import delete_comment
     delete_comment(doc_id, comment_id)
 
+    command_revision = _revision_after_write(doc_id, change_info)
     from gdoc.api.drive import version_after_write
     command_version = version_after_write(doc_id)
 
@@ -4156,7 +4173,7 @@ def cmd_delete_comment(args) -> int:
 
     _update_state_after_write(
         doc_id, change_info, command="delete-comment", quiet=quiet,
-        command_version=command_version,
+        command_version=command_version, command_revision=command_revision,
         comment_state_patch={"remove_comment_id": comment_id},
     )
 
@@ -4212,6 +4229,7 @@ def cmd_edit_comment(args) -> int:
 
     update_comment_post(doc_id, thread_id, post_id, text, suggestion=suggestion)
 
+    command_revision = _revision_after_write(doc_id, change_info)
     command_version = _post_write_version(doc_id)
 
     from gdoc.format import format_json, get_output_mode
@@ -4229,7 +4247,8 @@ def cmd_edit_comment(args) -> int:
     patch = None if suggestion else {"add_comment_id": thread_id}
     _record_native_write(
         doc_id, change_info, command=args.command, quiet=quiet,
-        command_version=command_version, comment_state_patch=patch,
+        command_version=command_version, command_revision=command_revision,
+        comment_state_patch=patch,
     )
     return 0
 
@@ -4294,6 +4313,7 @@ def _cmd_delete_post(args, suggestion: bool) -> int:
 
     delete_comment_reply(doc_id, thread_id, post_id, suggestion=suggestion)
 
+    command_revision = _revision_after_write(doc_id, change_info)
     command_version = _post_write_version(doc_id)
 
     from gdoc.format import format_json, get_output_mode
@@ -4311,7 +4331,8 @@ def _cmd_delete_post(args, suggestion: bool) -> int:
     patch = None if suggestion else {"add_comment_id": thread_id}
     _record_native_write(
         doc_id, change_info, command=args.command, quiet=quiet,
-        command_version=command_version, comment_state_patch=patch,
+        command_version=command_version, command_revision=command_revision,
+        comment_state_patch=patch,
     )
     return 0
 
@@ -4746,11 +4767,46 @@ def _resolve_insert_index(
     return content[-1].get("endIndex", 2) - 1 if content else 1
 
 
-def _record_targeted_write(doc_id, input_revision_id, acknowledged_revision_id):
+def _record_targeted_write(
+    doc_id, change_info, input_revision_id, acknowledged_revision_id,
+):
     _record_acknowledged_write(
-        doc_id, input_revision_id=input_revision_id,
+        doc_id, change_info=change_info, input_revision_id=input_revision_id,
         acknowledged_revision_id=acknowledged_revision_id,
     )
+
+
+def _record_revision(
+    doc_id, change_info, input_revision_id, acknowledged_revision_id,
+):
+    """Record a native write that shows the caller no content."""
+    from gdoc.state import record_revision_write
+
+    try:
+        record_revision_write(
+            doc_id, change_info, input_revision_id, acknowledged_revision_id,
+        )
+    except OSError as error:
+        print(f"WARN: write saved, but local state could not be updated: {error}",
+              file=sys.stderr)
+
+
+def _revision_after_write(doc_id, change_info=None) -> str:
+    """The Docs revision just after a write that acknowledges none, or "".
+
+    Saved so the next command doesn't report gdoc's own comment or new doc as
+    an outside edit. A failed read must not hide the saved write, and only
+    costs the next command its comparison.
+    """
+    mime = change_info.mime_type if change_info else ""
+    if mime and mime != DOC_MIME:
+        return ""
+    from gdoc.api.docs import get_revision_id
+
+    try:
+        return get_revision_id(doc_id)
+    except Exception:  # noqa: BLE001 — the write is already saved
+        return ""
 
 
 def _update_state_after_write(doc_id, change_info, **details):
@@ -4841,7 +4897,7 @@ def cmd_insert_image(args) -> int:
         _cleanup_temp_image(temp_file_id)
 
     _record_targeted_write(
-        doc_id, revision_id, details.get("acknowledged_revision_id", ""),
+        doc_id, change_info, revision_id, details.get("acknowledged_revision_id", ""),
     )
     from gdoc.api.drive import version_after_write
 
@@ -4915,7 +4971,7 @@ def cmd_replace_image(args) -> int:
         _cleanup_temp_image(temp_file_id)
 
     _record_targeted_write(
-        doc_id, revision_id, details.get("acknowledged_revision_id", ""),
+        doc_id, change_info, revision_id, details.get("acknowledged_revision_id", ""),
     )
     from gdoc.api.drive import version_after_write
 
@@ -5211,6 +5267,12 @@ def _decide_suggestion(args, decision: str) -> int:
             f"{expected}); the decision may still have been applied — "
             "check `gdoc suggestions --all`"
         )
+
+    _record_revision(
+        doc_id, change_info, doc.get("revisionId", ""),
+        result.get("writeControl", {}).get("requiredRevisionId", "")
+        or after_doc.get("revisionId", ""),
+    )
 
     # The decision is saved and verified at this point. Awareness
     # bookkeeping must not turn that success into an ordinary failure that
@@ -5538,6 +5600,7 @@ def _cmd_new_from_file(args) -> int:
     _update_state_after_write(
         new_id, None, command="new",
         quiet=False, command_version=version,
+        command_revision=_revision_after_write(new_id),
     )
     return 0
 
@@ -5716,6 +5779,7 @@ def cmd_new(args) -> int:
     _update_state_after_write(
         new_id, None, command="new",
         quiet=False, command_version=version,
+        command_revision=_revision_after_write(new_id),
     )
 
     return 0
@@ -5763,6 +5827,7 @@ def cmd_cp(args) -> int:
     _update_state_after_write(
         new_id, None, command="cp",
         quiet=False, command_version=version,
+        command_revision=_revision_after_write(new_id, change_info),
     )
 
     return 0

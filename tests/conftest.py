@@ -71,6 +71,15 @@ def _block_network(monkeypatch, tmp_path):
 
     monkeypatch.setattr(socket.socket, "connect", denied)
     monkeypatch.setattr(socket, "create_connection", denied)
+
+
+@pytest.fixture(autouse=True)
+def _no_revision_lookup(monkeypatch):
+    """Pre-flight and comment writes read the Docs revision; by default a test
+    has none to offer, and must not look for credentials to get one."""
+    monkeypatch.setattr("gdoc.api.docs.get_revision_id", lambda doc_id: "")
+
+
 def doc_with_tabs(*pairs):
     """A get_document_with_tabs() response for the given (id, title) pairs.
 

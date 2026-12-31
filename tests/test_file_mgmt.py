@@ -122,7 +122,7 @@ class TestCmdNew:
         cmd_new(args)
         mock_update.assert_called_once_with(
             "new_doc_123", None, command="new",
-            quiet=False, command_version=1,
+            quiet=False, command_version=1, command_revision="",
         )
 
     @patch("gdoc.state.update_state_after_command")

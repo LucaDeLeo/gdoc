@@ -134,7 +134,8 @@ awareness as a human staring at the Google Docs tab.
   "last_seen": "2025-01-20T14:30:00Z",     // last time we interacted
   "last_version": 847,                       // doc version number
   "last_comment_check": "2025-01-20T14:30:00Z",
-  "known_comment_ids": ["AAA", "BBB"]        // to detect new vs updated
+  "known_comment_ids": ["AAA", "BBB"],       // to detect new vs updated
+  "last_revision_ids": {"work": "ALm37B…"}   // Docs revision each account last knew
 }
 ```
 
@@ -144,17 +145,25 @@ Before executing any command targeting a DOC_ID, the CLI does:
 
 1. `files.get(fileId, fields="modifiedTime,version,lastModifyingUser")` — 1 API call
 2. `comments.list(fileId, startModifiedTime=last_comment_check, fields="...")` — 1 API call
-3. Compare against stored state → build notification list
-4. Print notifications → execute actual command → update stored state
+3. For a Google Doc, `documents.get(fields="revisionId")` — 1 API call
+4. Compare against stored state → build notification list
+5. Print notifications → execute actual command → update stored state
 
-This adds ~200ms overhead (2 lightweight API calls) but gives the agent full awareness.
+This adds ~500ms overhead (3 lightweight API calls) but gives the agent full awareness.
+
+Edits to a Doc are detected by its revision, because Drive's `version` can trail
+the content by minutes and also moves when nobody edited. gdoc's own
+writes move the stored revision to the one Google acknowledged, but only when
+they started from a revision the caller knew; an edit that slipped in before
+the write is still reported by the next command. Revision IDs can't be compared
+across users, so each account keeps its own.
 
 ### Notification Banner
 
 ```bash
 $ gdoc edit 1aBcDeFg "old text" "new text"
 --- since last interaction (3 min ago) ---
- ✎ doc edited by alice@co.com (v847 → v851)
+ ✎ edited outside gdoc by Alice Wu (not your own write)
  💬 new comment #3 by carol@co.com: "Can we add metrics here?"
  ↩ new reply on #1 by bob@co.com: "Done, added the citation"
  ✓ comment #2 resolved by alice@co.com
@@ -165,7 +174,7 @@ OK replaced 1 occurrence
 ```bash
 $ gdoc cat 1aBcDeFg
 --- since last interaction (10 min ago) ---
- ✎ doc edited by alice@co.com (v851 → v853)
+ ✎ edited outside gdoc by Alice Wu (not your own write)
 ---
 # Q3 Planning Doc
 
@@ -186,7 +195,9 @@ When there ARE changes, the agent sees them before its own command output.
 
 | Symbol | Meaning | Detection Method |
 |--------|---------|-----------------|
-| `✎` | Doc body edited | `version` field changed |
+| `✎` edited outside gdoc | Doc edited, and not by gdoc | `revisionId` moved past the stored one |
+| `✎` text may have been edited outside gdoc too | Comments changed, and perhaps the text | `revisionId` moved, with comment activity since the last command |
+| `✎` may have been changed outside gdoc | A file with no Docs revision may have changed | `version` field changed |
 | `💬` | New comment | comment ID not in `known_comment_ids` |
 | `↩` | New reply on existing comment | comment's `modifiedTime` changed, check replies |
 | `✓` | Comment resolved | `resolved: true` on previously open comment |
@@ -199,7 +210,7 @@ If the agent is about to `edit` or `write`, but the doc was edited since last `c
 ```bash
 $ gdoc edit 1aBcDeFg "old text" "new text"
 --- since last interaction (5 min ago) ---
- ✎ doc edited by alice@co.com (v847 → v851)
+ ✎ edited outside gdoc by Alice Wu (not your own write)
  ⚠ WARNING: doc changed since your last read. Run `gdoc cat` to refresh.
 ---
 OK replaced 1 occurrence
@@ -211,7 +222,7 @@ matches current text. But `write` (full overwrite) WILL block:
 ```bash
 $ gdoc write 1aBcDeFg local.md
 --- since last interaction (5 min ago) ---
- ✎ doc edited by alice@co.com (v847 → v851)
+ ✎ edited outside gdoc by Alice Wu (not your own write)
 ---
 ERR: doc modified since last read. Use --force to overwrite, or `gdoc cat` first.
 ```
@@ -232,7 +243,7 @@ $ gdoc edit 1aBcDeFg "old" "new" --quiet
 OK replaced 1 occurrence
 ```
 
-Skips the pre-flight check entirely — saves 2 API calls.
+Skips the pre-flight check entirely — saves up to 3 API calls.
 
 ### First Interaction (no stored state)
 

@@ -6,7 +6,7 @@ import tempfile
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 
-from gdoc.util import STATE_DIR
+from gdoc.util import STATE_DIR, resolve_account
 
 
 @dataclass
@@ -24,6 +24,10 @@ class DocState:
     # revision for targeted edits, but a replacement also needs loss consent.
     limited_read_revision_ids: dict[str, str] = field(default_factory=dict)
     image_reference_ids: dict[str, str] = field(default_factory=dict)
+    # The Docs revision each account last knew, for the "edited outside gdoc"
+    # notice. Keyed by account because Google doesn't let users share revision
+    # IDs. "" means gdoc wrote the doc but couldn't learn the new revision.
+    last_revision_ids: dict[str, str] = field(default_factory=dict)
 
 
 def _state_path(doc_id: str) -> Path:
@@ -61,6 +65,55 @@ def save_state(doc_id: str, state: DocState) -> None:
         raise
 
 
+def _known_revision(state: DocState, change_info) -> str:
+    """The revision this account has been told about, before any new write.
+
+    That is what pre-flight saw, unless the saved one moved since pre-flight:
+    then this command's own write, or a parallel gdoc process, recorded a
+    later one.
+    """
+    saved = state.last_revision_ids.get(revision_account())
+    if (change_info is not None and change_info.current_revision_id
+            and saved == change_info.saved_revision_id):
+        return change_info.current_revision_id
+    return saved or ""
+
+
+def _set_written_revision(state: DocState, revision_id: str) -> None:
+    """Record the revision gdoc's own write produced ("" when unknown).
+
+    Other accounts' revisions predate the write, so comparing with them would
+    report it as an outside edit.
+    """
+    state.last_revision_ids = {revision_account(): revision_id}
+
+
+def _carry_revision(
+    state: DocState, change_info, input_revision_id: str,
+    acknowledged_revision_id: str, rebased: bool = False,
+) -> None:
+    """Move the known revision past a write pinned to *input_revision_id*.
+
+    It moves only when the write started from a revision the caller knew, or
+    had read. Otherwise someone else edited in between, and keeping the older
+    revision lets the next command say so.
+    """
+    known = _known_revision(state, change_info)
+    seen = {known, *state.read_revision_ids.values(),
+            *state.limited_read_revision_ids.values()}
+    if not acknowledged_revision_id:
+        _set_written_revision(state, "")
+    elif not rebased and (not known or input_revision_id in seen):
+        _set_written_revision(state, acknowledged_revision_id)
+    elif known:
+        state.last_revision_ids[revision_account()] = known
+
+
+def revision_account() -> str:
+    """The key of the active account in ``DocState.last_revision_ids``."""
+    return resolve_account() or ""
+
+
 def update_state_after_command(
     doc_id: str,
     change_info,  # ChangeInfo | None (from pre_flight)
@@ -70,6 +123,7 @@ def update_state_after_command(
     comment_state_patch: dict | None = None,
     full_doc_write: bool = False,
     metadata_only_write: bool = False,
+    command_revision: str | None = None,
 ) -> None:
     """Update per-doc state after a successful command.
 
@@ -88,6 +142,9 @@ def update_state_after_command(
             current at pre-flight, it is carried forward past our own
             version bump so the next content write doesn't see a phantom
             conflict.
+        command_revision: Docs revision read just after a write that Google
+            doesn't acknowledge with one (comments, a new doc); "" when that
+            read failed. None for every other command.
     """
     from datetime import datetime, timezone
 
@@ -96,6 +153,11 @@ def update_state_after_command(
     state.last_seen = now
 
     is_read = command in ("cat", "pull", "export", "structure")
+
+    if command_revision is not None:
+        _set_written_revision(state, command_revision)
+    elif known := _known_revision(state, change_info):
+        state.last_revision_ids[revision_account()] = known
 
     if quiet:
         # Decision #14: --quiet state update rules
@@ -196,6 +258,7 @@ def record_content_write(
     doc_id: str, *, input_revision_id: str, acknowledged_revision_id: str,
     replaced_tab_ids: list[str] | None = None, rebased: bool = False,
     image_reference_ids: dict[str, str] | None = None,
+    change_info=None,
 ) -> None:
     """Carry known content through an acknowledged, revision-pinned write.
 
@@ -203,9 +266,14 @@ def record_content_write(
     Rebased recovery may retain unseen foreign content and cannot advance reads.
     An uncertain write or sampled Drive version supplies no acknowledgement.
     """
-    if not isinstance(acknowledged_revision_id, str) or not acknowledged_revision_id:
-        return
+    if not isinstance(acknowledged_revision_id, str):
+        acknowledged_revision_id = ""
     state = load_state(doc_id) or DocState()
+    _carry_revision(state, change_info, input_revision_id,
+                    acknowledged_revision_id, rebased)
+    if not acknowledged_revision_id:
+        save_state(doc_id, state)
+        return
     if not rebased and isinstance(input_revision_id, str) and input_revision_id:
         state.read_revision_ids, state.limited_read_revision_ids = (
             {tab_id: (acknowledged_revision_id if revision == input_revision_id
@@ -225,6 +293,17 @@ def record_content_write(
             if isinstance(tab_id, str) and tab_id:
                 state.limited_read_revision_ids.pop(tab_id, None)
                 state.read_revision_ids[tab_id] = acknowledged_revision_id
+    save_state(doc_id, state)
+
+
+def record_revision_write(
+    doc_id: str, change_info, input_revision_id: str,
+    acknowledged_revision_id: str,
+) -> None:
+    """Record a pinned write for the edit notice only, not as content read."""
+    state = load_state(doc_id) or DocState()
+    _carry_revision(state, change_info, input_revision_id,
+                    acknowledged_revision_id)
     save_state(doc_id, state)
 
 
