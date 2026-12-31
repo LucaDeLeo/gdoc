@@ -40,9 +40,9 @@ class ChangeInfo:
     all_comment_ids: list[str] = field(default_factory=list)
     all_resolved_ids: list[str] = field(default_factory=list)
 
-    # Docs revision now, and the one saved for this account at pre-flight
+    # Docs revision now, and the entry saved for this account at pre-flight
     current_revision_id: str = ""
-    saved_revision_id: str | None = None
+    saved_revision: dict | None = None
 
     # File mimeType from the pre-flight files.get (spreadsheet detection)
     mime_type: str = ""
@@ -98,14 +98,14 @@ def _current_revision(doc_id: str, mime_type: str) -> str:
 def _detect_doc_change(info: ChangeInfo, state, modified_time: str,
                        editor_name: str) -> None:
     """Fill in whether the file changed outside gdoc since the last command."""
-    revision, saved = info.current_revision_id, info.saved_revision_id
-    if revision and saved:
-        info.doc_edited = revision != saved
+    revision, saved = info.current_revision_id, info.saved_revision
+    if revision and saved and saved["id"]:
+        info.doc_edited = revision != saved["id"]
     elif revision and (
         # Another account's revision, or one gdoc couldn't learn: neither can
         # be compared, so start over from this one.
-        state.last_revision_ids
-        # State from a gdoc without last_revision_ids, unchanged since a read.
+        state.last_revisions
+        # State from a gdoc without last_revisions, unchanged since a read.
         or revision in state.read_revision_ids.values()
         or revision in state.limited_read_revision_ids.values()
     ):
@@ -152,8 +152,15 @@ def pre_flight(doc_id: str, quiet: bool = False) -> ChangeInfo | None:
 
     # Pre-flight API call #2: comments
     start_time = state.last_comment_check if state else ""
+    saved_revision = (
+        state.last_revisions.get(revision_account()) if state else None
+    )
+    # Comment changes since the saved revision was current can explain a move
+    # from it, even when a later command (another account's) showed them.
+    revision_time = saved_revision["at"] if saved_revision else start_time
     listed = list_comments(
-        doc_id, start_modified_time=start_time, include_deleted=True,
+        doc_id, start_modified_time=min(start_time, revision_time),
+        include_deleted=True,
     )
     comments = [c for c in listed if not c.get("deleted")]
 
@@ -164,9 +171,7 @@ def pre_flight(doc_id: str, quiet: bool = False) -> ChangeInfo | None:
         last_read_version=last_read_version,
         mime_type=mime_type,
         current_revision_id=_current_revision(doc_id, mime_type),
-        saved_revision_id=(
-            state.last_revision_ids.get(revision_account()) if state else None
-        ),
+        saved_revision=saved_revision,
     )
 
     if state is None:
@@ -211,13 +216,13 @@ def pre_flight(doc_id: str, quiet: bool = False) -> ChangeInfo | None:
             else:
                 # Existing comment — check for new replies and resolve/reopen
                 replies = c.get("replies", [])
-                has_new_content_reply = any(
-                    not r.get("action") and r.get("createdTime", "") > start_time
+                new_replies = [
+                    r for r in replies
+                    if not r.get("action") and r.get("createdTime", "") > start_time
                     and r.get("id") not in state.own_reply_ids
-                    for r in replies
-                )
-                if has_new_content_reply:
-                    info.new_replies.append(c)
+                ]
+                if new_replies:
+                    info.new_replies.append({**c, "replies": new_replies})
 
                 if resolved and cid not in known_resolved:
                     info.newly_resolved.append(c)
@@ -225,13 +230,12 @@ def pre_flight(doc_id: str, quiet: bool = False) -> ChangeInfo | None:
                     info.newly_reopened.append(c)
 
         # Comments move the Docs revision as text does. Editing or deleting
-        # one prints no line of its own, but shows as a change made after the
-        # last command finished.
+        # one prints no line of its own.
         info.comments_moved_revision = bool(
             info.new_comments or info.new_replies
             or info.newly_resolved or info.newly_reopened
         ) or any(
-            _is_after(c.get("modifiedTime", ""), state.last_seen) for c in listed
+            _is_after(c.get("modifiedTime", ""), revision_time) for c in listed
         )
 
         # Build full comment ID sets for state update

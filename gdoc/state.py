@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 from dataclasses import dataclass, field, asdict
+from datetime import datetime, timezone
 from pathlib import Path
 
 from gdoc.util import STATE_DIR, resolve_account
@@ -25,9 +26,10 @@ class DocState:
     limited_read_revision_ids: dict[str, str] = field(default_factory=dict)
     image_reference_ids: dict[str, str] = field(default_factory=dict)
     # The Docs revision each account last knew, for the "edited outside gdoc"
-    # notice. Keyed by account because Google doesn't let users share revision
-    # IDs. "" means gdoc wrote the doc but couldn't learn the new revision.
-    last_revision_ids: dict[str, str] = field(default_factory=dict)
+    # notice: {account: {"id": revision, "at": when it was current}}. Keyed by
+    # account because Google doesn't let users share revision IDs. An "" id
+    # means gdoc wrote the doc but couldn't learn the new revision.
+    last_revisions: dict[str, dict[str, str]] = field(default_factory=dict)
     # Replies gdoc wrote, so the next command doesn't report them as new.
     own_reply_ids: list[str] = field(default_factory=list)
 
@@ -67,18 +69,24 @@ def save_state(doc_id: str, state: DocState) -> None:
         raise
 
 
-def _known_revision(state: DocState, change_info) -> str:
+def revision_account() -> str:
+    """The key of the active account in ``DocState.last_revisions``."""
+    return resolve_account() or ""
+
+
+def _known_revision(state: DocState, change_info) -> dict | None:
     """The revision this account has been told about, before any new write.
 
-    That is what pre-flight saw, unless the saved one moved since pre-flight:
+    That is what pre-flight saw, unless the saved entry was replaced since:
     then this command's own write, or a parallel gdoc process, recorded a
     later one.
     """
-    saved = state.last_revision_ids.get(revision_account())
+    saved = state.last_revisions.get(revision_account())
     if (change_info is not None and change_info.current_revision_id
-            and saved == change_info.saved_revision_id):
-        return change_info.current_revision_id
-    return saved or ""
+            and saved == change_info.saved_revision):
+        return {"id": change_info.current_revision_id,
+                "at": change_info.preflight_timestamp}
+    return saved
 
 
 def _set_written_revision(state: DocState, revision_id: str) -> None:
@@ -87,7 +95,8 @@ def _set_written_revision(state: DocState, revision_id: str) -> None:
     Other accounts' revisions predate the write, so comparing with them would
     report it as an outside edit.
     """
-    state.last_revision_ids = {revision_account(): revision_id}
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    state.last_revisions = {revision_account(): {"id": revision_id, "at": now}}
 
 
 def _carry_revision(
@@ -101,19 +110,15 @@ def _carry_revision(
     revision lets the next command say so.
     """
     known = _known_revision(state, change_info)
-    seen = {known, *state.read_revision_ids.values(),
+    known_id = known["id"] if known else ""
+    seen = {known_id, *state.read_revision_ids.values(),
             *state.limited_read_revision_ids.values()}
     if not acknowledged_revision_id:
         _set_written_revision(state, "")
-    elif not rebased and (not known or input_revision_id in seen):
+    elif not rebased and (not known_id or input_revision_id in seen):
         _set_written_revision(state, acknowledged_revision_id)
     elif known:
-        state.last_revision_ids[revision_account()] = known
-
-
-def revision_account() -> str:
-    """The key of the active account in ``DocState.last_revision_ids``."""
-    return resolve_account() or ""
+        state.last_revisions[revision_account()] = known
 
 
 def update_state_after_command(
@@ -150,8 +155,6 @@ def update_state_after_command(
             read failed. None for every other command, and when the write
             followed an outside edit the caller hasn't been told about.
     """
-    from datetime import datetime, timezone
-
     state = load_state(doc_id) or DocState()
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
     state.last_seen = now
@@ -161,7 +164,7 @@ def update_state_after_command(
     if command_revision is not None:
         _set_written_revision(state, command_revision)
     elif known := _known_revision(state, change_info):
-        state.last_revision_ids[revision_account()] = known
+        state.last_revisions[revision_account()] = known
 
     if quiet:
         # Decision #14: --quiet state update rules

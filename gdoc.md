@@ -135,7 +135,9 @@ awareness as a human staring at the Google Docs tab.
   "last_version": 847,                       // doc version number
   "last_comment_check": "2025-01-20T14:30:00Z",
   "known_comment_ids": ["AAA", "BBB"],       // to detect new vs updated
-  "last_revision_ids": {"work": "ALm37B…"}   // Docs revision each account last knew
+  "last_revisions": {                        // Docs revision each account last knew
+    "work": {"id": "ALm37B…", "at": "2025-01-20T14:30:00Z"}
+  }
 }
 ```
 

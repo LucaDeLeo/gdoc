@@ -104,7 +104,7 @@ class TestUpdateStateAfterCommand:
             "all_comment_ids": ["c1", "c2"],
             "all_resolved_ids": ["c2"],
             "current_revision_id": "",
-            "saved_revision_id": None,
+            "saved_revision": None,
         }
         defaults.update(overrides)
         return SimpleNamespace(**defaults)
@@ -445,7 +445,7 @@ class TestCommentStatePatch:
             "all_comment_ids": ["c1", "c2"],
             "all_resolved_ids": ["c2"],
             "current_revision_id": "",
-            "saved_revision_id": None,
+            "saved_revision": None,
         }
         defaults.update(overrides)
         return SimpleNamespace(**defaults)

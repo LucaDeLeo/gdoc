@@ -4811,22 +4811,25 @@ def _caught_up(doc_id, change_info) -> bool:
 
     Pre-flight tells it. Under --quiet nothing does, so compare the revision
     here: a comment must not move the saved one past an edit nobody mentioned.
+    Without a revision to compare, the saved one stays too; the comment itself
+    then softens the next notice.
     """
     if change_info is not None:
-        return True
+        saved = change_info.saved_revision
+        return bool(change_info.current_revision_id or not saved or not saved["id"])
     from gdoc.api.docs import get_revision_id
     from gdoc.state import load_state, revision_account
 
     state = load_state(doc_id)
-    saved = state.last_revision_ids.get(revision_account()) if state else None
-    if not saved:
+    saved = state.last_revisions.get(revision_account()) if state else None
+    if not saved or not saved["id"]:
         return True  # nothing to compare with
     try:
         current = get_revision_id(doc_id)
     except GdocError:
-        return True
-    return not current or current in {
-        saved, *state.read_revision_ids.values(),
+        return False
+    return current in {
+        saved["id"], *state.read_revision_ids.values(),
         *state.limited_read_revision_ids.values(),
     }
 

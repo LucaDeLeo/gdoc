@@ -305,8 +305,54 @@ def test_quiet_comment_leaves_an_unseen_edit_reported(google, gdoc, command):
     gdoc("comments", DOC)
     google.change()
     gdoc(*command, "--quiet")
-    assert f"✎ {FIRM}" in gdoc("comments", DOC)
+    assert SOFT in gdoc("comments", DOC)  # its own comment moved it as well
     assert gdoc("comments", DOC) == ""
+
+
+def test_comment_after_a_failed_lookup_keeps_an_unseen_edit(google, gdoc,
+                                                            monkeypatch):
+    """Pre-flight couldn't read the revision, so the edit was never shown."""
+    gdoc("comments", DOC)
+    google.change()
+    google.revision_error = GdocError("API error (503)")
+    create = google.create_comment
+
+    def recover(*a, **k):
+        google.revision_error = None
+        return create(*a, **k)
+    monkeypatch.setattr("gdoc.api.comments.create_comment", recover)
+    gdoc("comment", DOC, "note")
+    assert SOFT in gdoc("comments", DOC)
+
+
+@pytest.mark.parametrize("deleted", [False, True])
+def test_quiet_read_does_not_hide_that_comments_changed(google, gdoc, deleted):
+    google.create_comment(DOC, "first")
+    gdoc("comments", DOC)
+    google.touch_comment("c1", deleted=deleted)
+    gdoc("comments", DOC, "--quiet")
+    err = gdoc("comments", DOC)
+    assert SOFT in err and "✎ edited" not in err
+
+
+def test_repeated_unacknowledged_writes_are_not_blamed(google, gdoc):
+    gdoc("comments", DOC)
+    for _ in range(2):
+        info = pre_flight(DOC)
+        record_content_write(DOC, input_revision_id=google.get_revision_id(DOC),
+                             acknowledged_revision_id="", change_info=info)
+        google.change()
+        update_state_after_command(DOC, info, command="edit")
+    assert gdoc("comments", DOC) == ""
+
+
+def test_new_reply_line_quotes_the_outside_reply(google, gdoc):
+    google.create_comment(DOC, "first")
+    gdoc("comments", DOC)
+    google.create_reply(DOC, "c1", "theirs")
+    gdoc("reply", DOC, "c1", "mine", "--quiet")
+    err = gdoc("comments", DOC)
+    assert '"theirs"' in err and "mine" not in err
 
 
 def test_spreadsheet_keeps_the_version_comparison(google, gdoc):
@@ -378,6 +424,14 @@ class TestAccounts:
         google.change()
         assert FIRM in self._as("a", gdoc)
         assert FIRM in self._as("b", gdoc)
+
+    def test_each_account_hears_that_comments_changed(self, google, gdoc):
+        self._as("a", gdoc)
+        self._as("b", gdoc)
+        google.create_comment(DOC, "outside")
+        for account in ("a", "b"):
+            err = self._as(account, gdoc)
+            assert SOFT in err and "✎ edited" not in err
 
     def test_write_by_one_account_is_not_an_edit_to_the_other(self, google, gdoc):
         self._as("a", gdoc)
