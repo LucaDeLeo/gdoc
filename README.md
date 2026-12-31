@@ -467,6 +467,8 @@ Google account gdoc uses:
 - **`text may have been edited outside gdoc too …`**: comments changed as well.
   Comments move the revision just as text does, so gdoc can't tell whether the
   text changed.
+- **`may have been edited outside gdoc, or by a gdoc command that failed partway`**:
+  the last write failed after Google may have saved part of it.
 - **`may have been changed outside gdoc (v4 → v6)`**: only Drive's version moved.
   Spreadsheets, other files, and Docs you can't edit have no revision to
   compare. The version also moves for changes that aren't edits, and can count

@@ -200,6 +200,7 @@ When there ARE changes, the agent sees them before its own command output.
 |--------|---------|-----------------|
 | `✎` edited outside gdoc | Doc edited, and not by gdoc | `revisionId` moved past the stored one |
 | `✎` text may have been edited outside gdoc too | Comments changed, and perhaps the text | `revisionId` moved, with comment activity since the last command |
+| `✎` may have been edited outside gdoc, or by a gdoc command that failed partway | Edited, perhaps by a write that reported an error | `revisionId` moved since a failed write |
 | `✎` may have been changed outside gdoc | A file with no Docs revision may have changed | `version` field changed |
 | `💬` | New comment | comment ID not in `known_comment_ids` |
 | `↩` | New reply on existing comment | comment's `modifiedTime` changed, check replies |

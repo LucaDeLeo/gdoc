@@ -28,8 +28,9 @@ class DocState:
     # The Docs revision each account last knew, for the "edited outside gdoc"
     # notice: {account: {"id": revision, "at": when it was current}}. Keyed by
     # account because Google doesn't let users share revision IDs. An "" id
-    # means gdoc wrote the doc but couldn't learn the new revision.
-    last_revisions: dict[str, dict[str, str]] = field(default_factory=dict)
+    # means gdoc wrote the doc but couldn't learn the new revision; "unsure"
+    # that a gdoc command failed since and may have written part of its change.
+    last_revisions: dict[str, dict] = field(default_factory=dict)
     # Replies gdoc wrote, so the next command doesn't report them as new.
     own_reply_ids: list[str] = field(default_factory=list)
 
@@ -102,23 +103,42 @@ def _set_written_revision(state: DocState, revision_id: str) -> None:
 def _carry_revision(
     state: DocState, change_info, input_revision_id: str,
     acknowledged_revision_id: str, rebased: bool = False,
+    document_tab_ids: list[str] | None = None,
 ) -> None:
     """Move the known revision past a write pinned to *input_revision_id*.
 
     It moves only when the write started from a revision the caller knew, or
-    had read. Otherwise someone else edited in between, and keeping the older
-    revision lets the next command say so.
+    had read all of (*document_tab_ids* names every tab). Otherwise someone
+    else edited in between, and keeping the older revision lets the next
+    command say so.
     """
     known = _known_revision(state, change_info)
     known_id = known["id"] if known else ""
-    seen = {known_id, *state.read_revision_ids.values(),
-            *state.limited_read_revision_ids.values()}
+    seen = input_revision_id == known_id or bool(document_tab_ids) and all(
+        input_revision_id in (state.read_revision_ids.get(tab_id),
+                              state.limited_read_revision_ids.get(tab_id))
+        for tab_id in document_tab_ids
+    )
     if not acknowledged_revision_id:
         _set_written_revision(state, "")
-    elif not rebased and (not known_id or input_revision_id in seen):
+    elif not rebased and (seen or not known_id):
         _set_written_revision(state, acknowledged_revision_id)
     elif known:
         state.last_revisions[revision_account()] = known
+
+
+def record_failed_command(doc_id: str) -> None:
+    """Note that a failed command may have written part of its change.
+
+    The next revision move can then be gdoc's own, so the notice must not say
+    it wasn't.
+    """
+    state = load_state(doc_id)
+    if state is None or not state.last_revisions:
+        return
+    for revision in state.last_revisions.values():
+        revision["unsure"] = True
+    save_state(doc_id, state)
 
 
 def update_state_after_command(
@@ -267,7 +287,7 @@ def record_content_write(
     doc_id: str, *, input_revision_id: str, acknowledged_revision_id: str,
     replaced_tab_ids: list[str] | None = None, rebased: bool = False,
     image_reference_ids: dict[str, str] | None = None,
-    change_info=None,
+    change_info=None, document_tab_ids: list[str] | None = None,
 ) -> None:
     """Carry known content through an acknowledged, revision-pinned write.
 
@@ -279,7 +299,7 @@ def record_content_write(
         acknowledged_revision_id = ""
     state = load_state(doc_id) or DocState()
     _carry_revision(state, change_info, input_revision_id,
-                    acknowledged_revision_id, rebased)
+                    acknowledged_revision_id, rebased, document_tab_ids)
     if not acknowledged_revision_id:
         save_state(doc_id, state)
         return

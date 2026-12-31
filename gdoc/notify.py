@@ -1,10 +1,14 @@
 """Pre-flight change detection and notification banners."""
 
 import sys
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from gdoc.util import DOC_MIME, GdocError
+
+# The document the running command targets, for recording a failure.
+target_doc: ContextVar[str] = ContextVar("gdoc_target_doc", default="")
 
 
 @dataclass
@@ -127,6 +131,7 @@ def pre_flight(doc_id: str, quiet: bool = False) -> ChangeInfo | None:
     Returns ChangeInfo with detected changes, or None if --quiet.
     Prints the notification banner to stderr.
     """
+    target_doc.set(doc_id)
     if quiet:
         return None
 
@@ -158,19 +163,22 @@ def pre_flight(doc_id: str, quiet: bool = False) -> ChangeInfo | None:
     # Comment changes since the saved revision was current can explain a move
     # from it, even when a later command (another account's) showed them.
     revision_time = saved_revision["at"] if saved_revision else start_time
+    # Read before the comments, so that a comment made between the two is
+    # listed now rather than missing from the explanation of a move.
+    mime_type = version_data.get("mimeType", "")
+    current_revision_id = _current_revision(doc_id, mime_type)
     listed = list_comments(
         doc_id, start_modified_time=min(start_time, revision_time),
         include_deleted=True,
     )
     comments = [c for c in listed if not c.get("deleted")]
 
-    mime_type = version_data.get("mimeType", "")
     info = ChangeInfo(
         current_version=current_version,
         preflight_timestamp=preflight_ts,
         last_read_version=last_read_version,
         mime_type=mime_type,
-        current_revision_id=_current_revision(doc_id, mime_type),
+        current_revision_id=current_revision_id,
         saved_revision=saved_revision,
     )
 
@@ -296,7 +304,13 @@ def _print_banner(info: ChangeInfo, state) -> None:
     print(header, file=sys.stderr)
 
     by = f" by {info.editor}" if info.editor else ""
-    if info.doc_edited and info.comments_moved_revision:
+    if info.doc_edited and (info.saved_revision or {}).get("unsure"):
+        print(
+            " \u270e may have been edited outside gdoc, or by a gdoc command "
+            "that failed partway",
+            file=sys.stderr,
+        )
+    elif info.doc_edited and info.comments_moved_revision:
         print(
             " \u270e text may have been edited outside gdoc too (not your own "
             "write); comment activity hides whether it was",

@@ -245,8 +245,66 @@ def test_quiet_write_from_a_read_revision_is_not_an_unseen_edit(google, gdoc):
     state = load_state(DOC)
     state.read_revision_ids = {"t.0": google.get_revision_id(DOC)}
     save_state(DOC, state)
-    _write(google, quiet=True)
+    _write(google, quiet=True, document_tab_ids=["t.0"])
     assert gdoc("comments", DOC) == ""
+
+
+def test_quiet_write_to_one_tab_leaves_another_tabs_edit_reported(google, gdoc):
+    gdoc("comments", DOC)
+    google.change()
+    state = load_state(DOC)
+    state.read_revision_ids = {"t.0": google.get_revision_id(DOC), "t.1": "r1"}
+    save_state(DOC, state)
+    _write(google, quiet=True, document_tab_ids=["t.0", "t.1"])
+    assert FIRM in gdoc("comments", DOC)
+
+
+@pytest.mark.parametrize("quiet", [False, True])
+def test_write_that_failed_partway_is_not_blamed_on_others(google, gdoc, capsys,
+                                                           monkeypatch, quiet):
+    gdoc("comments", DOC)
+
+    def fail(*a, **k):
+        google.change()
+        raise GdocError("Partial completion")
+    monkeypatch.setattr("gdoc.api.comments.create_comment", fail)
+    argv = ["comment", DOC, "note", *(["--quiet"] if quiet else [])]
+    assert run_argv(argv, check_updates=False) == 1
+    capsys.readouterr()
+    err = gdoc("comments", DOC)
+    assert "or by a gdoc command that failed partway" in err
+    assert "not your own" not in err
+    google.change()
+    assert f"✎ {FIRM}" in gdoc("comments", DOC)
+
+
+def test_failed_read_does_not_soften_the_notice(google, gdoc, monkeypatch):
+    gdoc("comments", DOC)
+
+    def fail(*a, **k):
+        raise GdocError("API error (503)")
+    with monkeypatch.context() as patched:
+        patched.setattr("gdoc.api.docs.get_document_with_tabs", fail)
+        assert run_argv(["cat", DOC], check_updates=False) == 1
+    google.change()
+    assert f"✎ {FIRM}" in gdoc("comments", DOC)
+
+
+def test_comment_made_during_preflight_is_not_a_text_edit(google, gdoc,
+                                                          monkeypatch):
+    google.create_comment(DOC, "first")
+    gdoc("comments", DOC)
+    listing = google.list_comments
+
+    def list_then_comment(*a, **k):
+        found = listing(*a, **k)
+        monkeypatch.setattr("gdoc.api.comments.list_comments", listing)
+        google.create_comment(DOC, "meanwhile")
+        return found
+    monkeypatch.setattr("gdoc.api.comments.list_comments", list_then_comment)
+    gdoc("comments", DOC)
+    err = gdoc("comments", DOC)
+    assert SOFT in err and "✎ edited" not in err
 
 
 def test_write_by_a_parallel_gdoc_is_not_an_outside_edit(google, gdoc):

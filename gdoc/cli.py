@@ -2703,6 +2703,7 @@ def _write_native_markdown(
         acknowledged_revision_id=acknowledged,
         replaced_tab_ids=[selected["id"]], rebased=details.get("rebased", False),
         image_reference_ids=details.get("image_reference_ids"),
+        document_tab_ids=[t["id"] for t in tabs],
     )
     if (file_revision is not None and result_details is not None and acknowledged
             and not details.get("rebased", False)):
@@ -3142,6 +3143,7 @@ def cmd_sync_hook(args) -> int:
 
     except Exception as e:
         # Keep the hook non-blocking, but never hide a failed read or upload.
+        _note_failed_command("push")
         _hook_notice(data, f"ERR: SYNC: failed: {e}")
 
     return 0
@@ -4021,11 +4023,11 @@ def cmd_reply(args) -> int:
 
     from gdoc.notify import pre_flight
     change_info = pre_flight(doc_id, quiet=quiet)
-    caught_up = _caught_up(doc_id, change_info)
 
     if native:
         return _native_reply(args, doc_id, change_info, comment_id, suggestion)
 
+    caught_up = _caught_up(doc_id, change_info)
     from gdoc.api.comments import create_reply
     result = create_reply(doc_id, comment_id, content=args.text)
     reply_id = result["id"]
@@ -4828,10 +4830,7 @@ def _caught_up(doc_id, change_info) -> bool:
         current = get_revision_id(doc_id)
     except GdocError:
         return False
-    return current in {
-        saved["id"], *state.read_revision_ids.values(),
-        *state.limited_read_revision_ids.values(),
-    }
+    return current == saved["id"]
 
 
 def _revision_after_write(doc_id, change_info=None, caught_up=True) -> str | None:
@@ -7269,12 +7268,33 @@ def _is_top_level_help_invocation(argv: list[str]) -> bool:
     return rest[0] in ("--help", "-h")
 
 
+def _note_failed_command(command: str) -> None:
+    """Keep the next edit notice from denying a write that failed partway.
+
+    Exit code 1 covers every failure after something may have been sent; usage
+    errors, conflicts and auth errors (3 and 2) wrote nothing.
+    """
+    from gdoc.mcp import EXPOSED_COMMANDS
+    from gdoc.notify import target_doc
+    from gdoc.state import record_failed_command
+
+    if not target_doc.get() or EXPOSED_COMMANDS.get(command):
+        return  # never reached a document, or only reads
+    try:
+        record_failed_command(target_doc.get())
+    except OSError:
+        pass  # the command's own error matters more
+
+
 def run_argv(argv: list[str] | None = None, *, check_updates: bool = True) -> int:
     """Parse an argv list and run the matching subcommand.
 
     Shared by `main()` and by the MCP server (`gdoc mcp`), which dispatches
     tool calls in-process rather than shelling out to a new interpreter.
     """
+    from gdoc.notify import target_doc
+
+    target_doc.set("")
     parser = build_parser()
     args = parser.parse_args(argv)
 
@@ -7329,9 +7349,12 @@ def run_argv(argv: list[str] | None = None, *, check_updates: bool = True) -> in
         return 2
     except GdocError as e:
         print(f"ERR: {e}", file=sys.stderr)
+        if e.exit_code == 1:
+            _note_failed_command(args.command)
         return e.exit_code
     except Exception as e:
         print(f"ERR: unexpected error: {e}", file=sys.stderr)
+        _note_failed_command(args.command)
         return 1
 
 
