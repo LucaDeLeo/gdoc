@@ -278,14 +278,32 @@ def test_write_that_failed_partway_is_not_blamed_on_others(google, gdoc, capsys,
     assert f"✎ {FIRM}" in gdoc("comments", DOC)
 
 
-def test_failed_read_does_not_soften_the_notice(google, gdoc, monkeypatch):
+def test_quiet_comment_survives_a_revision_timeout(google, gdoc, monkeypatch):
+    gdoc("comments", DOC)
+
+    def time_out(doc_id):
+        raise TimeoutError("timed out")
+    monkeypatch.setattr("gdoc.api.docs.get_revision_id", time_out)
+    gdoc("comment", DOC, "note", "--quiet")
+    assert len(google.comments) == 1
+
+
+@pytest.mark.parametrize("command", [
+    ("cat", DOC), ("pull", DOC, "out.md"), ("export", DOC, "--format", "pdf", "--out", "out.pdf"),
+    ("history", DOC),
+])
+def test_failed_read_does_not_soften_the_notice(google, gdoc, monkeypatch,
+                                                tmp_path, command):
+    monkeypatch.chdir(tmp_path)
     gdoc("comments", DOC)
 
     def fail(*a, **k):
         raise GdocError("API error (503)")
     with monkeypatch.context() as patched:
-        patched.setattr("gdoc.api.docs.get_document_with_tabs", fail)
-        assert run_argv(["cat", DOC], check_updates=False) == 1
+        for name in ("docs.get_document_with_tabs", "drive.export_doc_bytes",
+                     "revisions.list_revisions"):
+            patched.setattr(f"gdoc.api.{name}", fail)
+        assert run_argv([*command], check_updates=False) == 1
     google.change()
     assert f"✎ {FIRM}" in gdoc("comments", DOC)
 
@@ -422,9 +440,12 @@ def test_spreadsheet_keeps_the_version_comparison(google, gdoc):
     assert f"✎ {VERSION_ONLY} (v5 → v6)" in err
 
 
-def test_unreadable_revision_falls_back_to_the_version(google, gdoc):
+@pytest.mark.parametrize("error", [
+    GdocError("Google Docs API is disabled"), TimeoutError("timed out"),
+])
+def test_unreadable_revision_falls_back_to_the_version(google, gdoc, error):
     gdoc("comments", DOC)
-    google.revision_error = GdocError("Google Docs API is disabled")
+    google.revision_error = error
     assert gdoc("comments", DOC) == ""
     google.drive_catches_up()
     assert VERSION_ONLY in gdoc("comments", DOC)

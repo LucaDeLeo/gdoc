@@ -5,7 +5,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from gdoc.util import DOC_MIME, GdocError
+from gdoc.util import DOC_MIME
 
 # The document the running command targets, for recording a failure.
 target_doc: ContextVar[str] = ContextVar("gdoc_target_doc", default="")
@@ -93,9 +93,9 @@ def _current_revision(doc_id: str, mime_type: str) -> str:
 
     try:
         return get_revision_id(doc_id)
-    except GdocError:
-        # Only the notice needs it (say, the Docs API is disabled), so the
-        # command goes on with Drive's version instead.
+    except Exception:  # noqa: BLE001 — a disabled API or a timeout alike
+        # Only the notice needs it, so the command goes on with Drive's
+        # version instead.
         return ""
 
 

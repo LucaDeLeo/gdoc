@@ -4828,7 +4828,7 @@ def _caught_up(doc_id, change_info) -> bool:
         return True  # nothing to compare with
     try:
         current = get_revision_id(doc_id)
-    except GdocError:
+    except Exception:  # noqa: BLE001 — a timeout must not block the comment
         return False
     return current == saved["id"]
 
@@ -7278,8 +7278,10 @@ def _note_failed_command(command: str) -> None:
     from gdoc.notify import target_doc
     from gdoc.state import record_failed_command
 
-    if not target_doc.get() or EXPOSED_COMMANDS.get(command):
-        return  # never reached a document, or only reads
+    # The MCP map leaves out commands that take local paths, and aliases.
+    reads = EXPOSED_COMMANDS.get(command) or command in ("pull", "export", "history")
+    if reads or not target_doc.get():
+        return
     try:
         record_failed_command(target_doc.get())
     except OSError:
