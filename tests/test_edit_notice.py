@@ -289,7 +289,9 @@ def test_quiet_comment_survives_a_revision_timeout(google, gdoc, monkeypatch):
 
 
 @pytest.mark.parametrize("command", [
-    ("cat", DOC), ("pull", DOC, "out.md"), ("export", DOC, "--format", "pdf", "--out", "out.pdf"),
+    ("cat", DOC),
+    ("pull", DOC, "out.md"),
+    ("export", DOC, "--format", "pdf", "--out", "out.pdf"),
     ("history", DOC),
 ])
 def test_failed_read_does_not_soften_the_notice(google, gdoc, monkeypatch,
