@@ -28,6 +28,8 @@ class DocState:
     # notice. Keyed by account because Google doesn't let users share revision
     # IDs. "" means gdoc wrote the doc but couldn't learn the new revision.
     last_revision_ids: dict[str, str] = field(default_factory=dict)
+    # Replies gdoc wrote, so the next command doesn't report them as new.
+    own_reply_ids: list[str] = field(default_factory=list)
 
 
 def _state_path(doc_id: str) -> Path:
@@ -134,7 +136,8 @@ def update_state_after_command(
         quiet: Whether --quiet was passed.
         command_version: Version from command's own API response (for info command).
         comment_state_patch: Optional dict with targeted comment state mutations.
-            Keys: "add_comment_id", "add_resolved_id", "remove_resolved_id".
+            Keys: "add_comment_id", "add_resolved_id", "remove_resolved_id",
+            "remove_comment_id", "add_reply_id".
         full_doc_write: True when the command replaced the entire document
             content, so the write doubles as a read of the whole doc.
         metadata_only_write: True when the command bumped the version
@@ -144,7 +147,8 @@ def update_state_after_command(
             conflict.
         command_revision: Docs revision read just after a write that Google
             doesn't acknowledge with one (comments, a new doc); "" when that
-            read failed. None for every other command.
+            read failed. None for every other command, and when the write
+            followed an outside edit the caller hasn't been told about.
     """
     from datetime import datetime, timezone
 
@@ -216,6 +220,8 @@ def update_state_after_command(
             cid = comment_state_patch["add_comment_id"]
             if cid not in state.known_comment_ids:
                 state.known_comment_ids.append(cid)
+        if "add_reply_id" in comment_state_patch:
+            state.own_reply_ids.append(comment_state_patch["add_reply_id"])
         if "add_resolved_id" in comment_state_patch:
             rid = comment_state_patch["add_resolved_id"]
             if rid not in state.known_resolved_ids:

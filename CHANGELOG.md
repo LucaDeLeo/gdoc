@@ -19,8 +19,9 @@ All notable changes to `gdoc` are documented here. This project follows
   too, the line says only that the text may have been edited. Spreadsheets, other files and
   Docs without a readable revision still compare the version, now worded
   `may have been changed outside gdoc`. An edit that lands while gdoc is
-  writing is reported by the next command. Each account keeps its own revision,
+  writing text is reported by the next command. Each account keeps its own revision,
   so switching `--account` is not reported as an edit.
+- gdoc's own replies are no longer reported as new by the next command.
 - The `WARN: doc changed since last interaction` line of `edit`, `suggest`,
   `insert-image` and `replace-image` follows the same revision check, and
   `nest`'s `WARN: doc changed since last read` no longer appears when only

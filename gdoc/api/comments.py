@@ -55,7 +55,7 @@ def list_comments(
             comment_fields = (
                 "id, content, author(displayName, emailAddress), "
                 "resolved, createdTime, modifiedTime, "
-                "replies(author(displayName, emailAddress), createdTime, "
+                "replies(id, author(displayName, emailAddress), createdTime, "
                 "modifiedTime, content, action)"
             )
             if include_anchor:
@@ -63,7 +63,7 @@ def list_comments(
                     "id, content, author(displayName, emailAddress), "
                     "resolved, createdTime, modifiedTime, "
                     "quotedFileContent(mimeType, value), "
-                    "replies(author(displayName, emailAddress), createdTime, "
+                    "replies(id, author(displayName, emailAddress), createdTime, "
                     "modifiedTime, content, action)"
                 )
             if include_deleted:

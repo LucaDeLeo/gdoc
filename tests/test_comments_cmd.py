@@ -161,7 +161,9 @@ class TestCmdReply:
         cmd_reply(args)
         mock_update.assert_called_once()
         call_kwargs = mock_update.call_args
-        assert call_kwargs[1].get("comment_state_patch") == {"add_comment_id": "c1"}
+        assert call_kwargs[1].get("comment_state_patch") == {
+            "add_comment_id": "c1", "add_reply_id": "r1",
+        }
         assert call_kwargs[1].get("command_version") == 50
 
 

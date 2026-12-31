@@ -213,6 +213,7 @@ def pre_flight(doc_id: str, quiet: bool = False) -> ChangeInfo | None:
                 replies = c.get("replies", [])
                 has_new_content_reply = any(
                     not r.get("action") and r.get("createdTime", "") > start_time
+                    and r.get("id") not in state.own_reply_ids
                     for r in replies
                 )
                 if has_new_content_reply:

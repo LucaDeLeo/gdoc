@@ -949,12 +949,13 @@ def cmd_add_tab(args) -> int:
     from gdoc.notify import pre_flight
     change_info = pre_flight(doc_id, quiet=quiet)
     _require_doc(doc_id, change_info)
+    caught_up = _caught_up(doc_id, change_info)
 
     from gdoc.api.docs import add_tab
     result = add_tab(doc_id, title)
     tab_id = result["tabId"]
 
-    command_revision = _revision_after_write(doc_id, change_info)
+    command_revision = _revision_after_write(doc_id, change_info, caught_up)
     from gdoc.api.drive import version_after_write
     command_version = version_after_write(doc_id)
 
@@ -1026,6 +1027,8 @@ def cmd_rename_tab(args) -> int:
         acknowledged = rename_tab(doc_id, tab_id, title, revision_id=revision_id)
         _record_targeted_write(doc_id, change_info, revision_id, acknowledged)
     else:
+        # Unpinned, so an edit in the moment since the read above goes
+        # unreported; pinning would fail the rename while someone types.
         acknowledged = rename_tab(doc_id, tab_id, title)
         _record_revision(doc_id, change_info, revision_id, acknowledged)
 
@@ -3776,6 +3779,7 @@ def cmd_comment(args) -> int:
 
     from gdoc.notify import pre_flight
     change_info = pre_flight(doc_id, quiet=quiet)
+    caught_up = _caught_up(doc_id, change_info)
 
     new_id = ""
     resolution = None
@@ -3816,7 +3820,7 @@ def cmd_comment(args) -> int:
         if quote:
             print(f"Comment created unanchored: {resolution.detail}", file=sys.stderr)
 
-    command_revision = _revision_after_write(doc_id, change_info)
+    command_revision = _revision_after_write(doc_id, change_info, caught_up)
     from gdoc.api.drive import version_after_write
     command_version = version_after_write(doc_id)
 
@@ -3950,13 +3954,14 @@ def _native_reply(
                 exit_code=3,
             )
 
+    caught_up = _caught_up(doc_id, change_info)
     post = add_comment_reply(
         doc_id, thread_id, content=text, suggestion=suggestion,
         assignee_email=reassign or None,
     )
     post_id = post.get("postId", "")
 
-    command_revision = _revision_after_write(doc_id, change_info)
+    command_revision = _revision_after_write(doc_id, change_info, caught_up)
     command_version = _post_write_version(doc_id)
 
     from gdoc.format import format_json, get_output_mode
@@ -3987,7 +3992,9 @@ def _native_reply(
     # Comment-thread IDs are shared with the Drive comments API (the
     # awareness system tracks them); suggestion threads are not Drive
     # comments, so only the version is recorded for them.
-    patch = None if suggestion else {"add_comment_id": thread_id}
+    patch = None if suggestion else {
+        "add_comment_id": thread_id, "add_reply_id": post_id,
+    }
     _record_native_write(
         doc_id, change_info, command="reply", quiet=quiet,
         command_version=command_version, command_revision=command_revision,
@@ -4014,6 +4021,7 @@ def cmd_reply(args) -> int:
 
     from gdoc.notify import pre_flight
     change_info = pre_flight(doc_id, quiet=quiet)
+    caught_up = _caught_up(doc_id, change_info)
 
     if native:
         return _native_reply(args, doc_id, change_info, comment_id, suggestion)
@@ -4022,7 +4030,7 @@ def cmd_reply(args) -> int:
     result = create_reply(doc_id, comment_id, content=args.text)
     reply_id = result["id"]
 
-    command_revision = _revision_after_write(doc_id, change_info)
+    command_revision = _revision_after_write(doc_id, change_info, caught_up)
     from gdoc.api.drive import version_after_write
     command_version = version_after_write(doc_id)
 
@@ -4039,7 +4047,9 @@ def cmd_reply(args) -> int:
     _update_state_after_write(
         doc_id, change_info, command="reply", quiet=quiet,
         command_version=command_version, command_revision=command_revision,
-        comment_state_patch={"add_comment_id": comment_id},
+        comment_state_patch={
+            "add_comment_id": comment_id, "add_reply_id": reply_id,
+        },
     )
 
     return 0
@@ -4054,11 +4064,12 @@ def cmd_resolve(args) -> int:
 
     from gdoc.notify import pre_flight
     change_info = pre_flight(doc_id, quiet=quiet)
+    caught_up = _caught_up(doc_id, change_info)
 
     from gdoc.api.comments import create_reply
     create_reply(doc_id, comment_id, content=message, action="resolve")
 
-    command_revision = _revision_after_write(doc_id, change_info)
+    command_revision = _revision_after_write(doc_id, change_info, caught_up)
     from gdoc.api.drive import version_after_write
     command_version = version_after_write(doc_id)
 
@@ -4089,11 +4100,12 @@ def cmd_reopen(args) -> int:
 
     from gdoc.notify import pre_flight
     change_info = pre_flight(doc_id, quiet=quiet)
+    caught_up = _caught_up(doc_id, change_info)
 
     from gdoc.api.comments import create_reply
     create_reply(doc_id, comment_id, action="reopen")
 
-    command_revision = _revision_after_write(doc_id, change_info)
+    command_revision = _revision_after_write(doc_id, change_info, caught_up)
     from gdoc.api.drive import version_after_write
     command_version = version_after_write(doc_id)
 
@@ -4153,11 +4165,12 @@ def cmd_delete_comment(args) -> int:
 
     from gdoc.notify import pre_flight
     change_info = pre_flight(doc_id, quiet=quiet)
+    caught_up = _caught_up(doc_id, change_info)
 
     from gdoc.api.comments import delete_comment
     delete_comment(doc_id, comment_id)
 
-    command_revision = _revision_after_write(doc_id, change_info)
+    command_revision = _revision_after_write(doc_id, change_info, caught_up)
     from gdoc.api.drive import version_after_write
     command_version = version_after_write(doc_id)
 
@@ -4194,6 +4207,7 @@ def cmd_edit_comment(args) -> int:
 
     from gdoc.notify import pre_flight
     change_info = pre_flight(doc_id, quiet=quiet)
+    caught_up = _caught_up(doc_id, change_info)
 
     from gdoc.api.docs import (
         find_post,
@@ -4229,7 +4243,7 @@ def cmd_edit_comment(args) -> int:
 
     update_comment_post(doc_id, thread_id, post_id, text, suggestion=suggestion)
 
-    command_revision = _revision_after_write(doc_id, change_info)
+    command_revision = _revision_after_write(doc_id, change_info, caught_up)
     command_version = _post_write_version(doc_id)
 
     from gdoc.format import format_json, get_output_mode
@@ -4266,6 +4280,7 @@ def _cmd_delete_post(args, suggestion: bool) -> int:
 
     from gdoc.notify import pre_flight
     change_info = pre_flight(doc_id, quiet=quiet)
+    caught_up = _caught_up(doc_id, change_info)
 
     from gdoc.api.docs import (
         delete_comment_reply,
@@ -4313,7 +4328,7 @@ def _cmd_delete_post(args, suggestion: bool) -> int:
 
     delete_comment_reply(doc_id, thread_id, post_id, suggestion=suggestion)
 
-    command_revision = _revision_after_write(doc_id, change_info)
+    command_revision = _revision_after_write(doc_id, change_info, caught_up)
     command_version = _post_write_version(doc_id)
 
     from gdoc.format import format_json, get_output_mode
@@ -4791,13 +4806,43 @@ def _record_revision(
               file=sys.stderr)
 
 
-def _revision_after_write(doc_id, change_info=None) -> str:
+def _caught_up(doc_id, change_info) -> bool:
+    """Whether the caller knows of every edit so far, asked before a write.
+
+    Pre-flight tells it. Under --quiet nothing does, so compare the revision
+    here: a comment must not move the saved one past an edit nobody mentioned.
+    """
+    if change_info is not None:
+        return True
+    from gdoc.api.docs import get_revision_id
+    from gdoc.state import load_state, revision_account
+
+    state = load_state(doc_id)
+    saved = state.last_revision_ids.get(revision_account()) if state else None
+    if not saved:
+        return True  # nothing to compare with
+    try:
+        current = get_revision_id(doc_id)
+    except GdocError:
+        return True
+    return not current or current in {
+        saved, *state.read_revision_ids.values(),
+        *state.limited_read_revision_ids.values(),
+    }
+
+
+def _revision_after_write(doc_id, change_info=None, caught_up=True) -> str | None:
     """The Docs revision just after a write that acknowledges none, or "".
+
+    None when the caller wasn't *caught_up*: the saved revision then stays, and
+    the next command reports the edit.
 
     Saved so the next command doesn't report gdoc's own comment or new doc as
     an outside edit. A failed read must not hide the saved write, and only
     costs the next command its comparison.
     """
+    if not caught_up:
+        return None
     mime = change_info.mime_type if change_info else ""
     if mime and mime != DOC_MIME:
         return ""

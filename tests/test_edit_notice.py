@@ -83,8 +83,11 @@ class FakeGoogle:
     def create_reply(self, doc_id, comment_id, content="", action=""):
         resolved = {"resolve": True, "reopen": False}.get(
             action, self.comments[comment_id]["resolved"])
-        self.touch_comment(comment_id, resolved=resolved)
-        return {"id": "reply"}
+        comment = self.touch_comment(comment_id, resolved=resolved)
+        reply = {"id": f"reply{self.rev}", "content": content, "action": action,
+                 "createdTime": comment["modifiedTime"]}
+        comment["replies"].append(reply)
+        return reply
 
     def delete_comment(self, doc_id, comment_id):
         self.touch_comment(comment_id, deleted=True)
@@ -271,11 +274,39 @@ def test_outside_comment_activity_softens_the_notice(google, gdoc, activity):
     assert ("💬" in err) == (activity == "new")
 
 
-def test_own_earlier_comment_does_not_soften_an_outside_edit(google, gdoc):
+@pytest.mark.parametrize("command", [
+    ("comment", DOC, "note"), ("reply", DOC, "c1", "answer"),
+    ("resolve", DOC, "c1"),
+])
+def test_own_comment_activity_does_not_soften_an_outside_edit(google, gdoc, command):
+    google.create_comment(DOC, "first")
     gdoc("comments", DOC)
-    gdoc("comment", DOC, "note")
+    gdoc(*command)
     google.change()
     assert f"✎ {FIRM}" in gdoc("comments", DOC)
+
+
+def test_only_outside_replies_are_new(google, gdoc):
+    google.create_comment(DOC, "first")
+    gdoc("comments", DOC)
+    gdoc("reply", DOC, "c1", "mine")
+    assert gdoc("comments", DOC) == ""
+    google.create_reply(DOC, "c1", "theirs")
+    err = gdoc("comments", DOC)
+    assert "↩ new reply on #c1" in err and SOFT in err
+
+
+@pytest.mark.parametrize("command", [
+    ("comment", DOC, "note"), ("reply", DOC, "c1", "answer"),
+    ("resolve", DOC, "c1"), ("delete-comment", DOC, "c1", "--force"),
+])
+def test_quiet_comment_leaves_an_unseen_edit_reported(google, gdoc, command):
+    google.create_comment(DOC, "first")
+    gdoc("comments", DOC)
+    google.change()
+    gdoc(*command, "--quiet")
+    assert f"✎ {FIRM}" in gdoc("comments", DOC)
+    assert gdoc("comments", DOC) == ""
 
 
 def test_spreadsheet_keeps_the_version_comparison(google, gdoc):

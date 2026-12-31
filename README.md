@@ -452,7 +452,7 @@ On subsequent interactions:
 
 ```
 --- since last interaction (12 min ago) ---
- ✎ edited outside gdoc by Bob Lee (not your own write)
+ ✎ text may have been edited outside gdoc too (not your own write); comment activity hides whether it was
  💬 new comment #abc by carol@example.com: "Should we add error handling here?"
  ✓ comment #def resolved by alice@example.com
 ---

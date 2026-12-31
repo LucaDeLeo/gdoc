@@ -154,8 +154,9 @@ This adds ~500ms overhead (3 lightweight API calls) but gives the agent full awa
 Edits to a Doc are detected by its revision, because Drive's `version` can trail
 the content by minutes and also moves when nobody edited. gdoc's own
 writes move the stored revision to the one Google acknowledged, but only when
-they started from a revision the caller knew; an edit that slipped in before
-the write is still reported by the next command. Revision IDs can't be compared
+they started from a revision the caller knew, so the next command still reports
+an edit that slipped in before a text write. Comments, `add-tab` and
+`rename-tab` can miss one made in the fraction of a second around them. Revision IDs can't be compared
 across users, so each account keeps its own.
 
 ### Notification Banner
@@ -163,7 +164,7 @@ across users, so each account keeps its own.
 ```bash
 $ gdoc edit 1aBcDeFg "old text" "new text"
 --- since last interaction (3 min ago) ---
- ✎ edited outside gdoc by Alice Wu (not your own write)
+ ✎ text may have been edited outside gdoc too (not your own write); comment activity hides whether it was
  💬 new comment #3 by carol@co.com: "Can we add metrics here?"
  ↩ new reply on #1 by bob@co.com: "Done, added the citation"
  ✓ comment #2 resolved by alice@co.com
