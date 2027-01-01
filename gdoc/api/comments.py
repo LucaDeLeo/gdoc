@@ -26,6 +26,7 @@ def list_comments(
     start_modified_time: str = "",
     include_resolved: bool = True,
     include_anchor: bool = False,
+    include_deleted: bool = False,
 ) -> list[dict]:
     """List comments on a file, auto-paginating.
 
@@ -38,6 +39,8 @@ def list_comments(
             client-side after fetching.
         include_anchor: If True, includes quotedFileContent(value) in the
             response fields (needed for cat --comments anchor mapping).
+        include_deleted: If True, deleted comments are returned too, marked
+            ``deleted: true`` and without content.
 
     Returns:
         List of comment dicts with id, content, author, resolved, modifiedTime, replies.
@@ -52,7 +55,7 @@ def list_comments(
             comment_fields = (
                 "id, content, author(displayName, emailAddress), "
                 "resolved, createdTime, modifiedTime, "
-                "replies(author(displayName, emailAddress), createdTime, "
+                "replies(id, author(displayName, emailAddress), createdTime, "
                 "modifiedTime, content, action)"
             )
             if include_anchor:
@@ -60,14 +63,16 @@ def list_comments(
                     "id, content, author(displayName, emailAddress), "
                     "resolved, createdTime, modifiedTime, "
                     "quotedFileContent(mimeType, value), "
-                    "replies(author(displayName, emailAddress), createdTime, "
+                    "replies(id, author(displayName, emailAddress), createdTime, "
                     "modifiedTime, content, action)"
                 )
+            if include_deleted:
+                comment_fields += ", deleted"
             fields = f"nextPageToken, comments({comment_fields})"
 
             params: dict = {
                 "fileId": file_id,
-                "includeDeleted": False,
+                "includeDeleted": include_deleted,
                 "fields": fields,
                 "pageSize": 100,
             }

@@ -1045,7 +1045,7 @@ class TestCmdReplyNative:
             "status": "created", "assignee": OTHER,
         }
         assert mock_update.call_args.kwargs["comment_state_patch"] == {
-            "add_comment_id": "c1",
+            "add_comment_id": "c1", "add_reply_id": "p9",
         }
 
     @patch("gdoc.api.docs.get_document_threads")
@@ -1184,7 +1184,7 @@ class TestCmdReplyNative:
             "ok": True, "commentId": "c1", "replyId": "r1", "status": "created",
         }
         assert mock_update.call_args.kwargs["comment_state_patch"] == {
-            "add_comment_id": "c1",
+            "add_comment_id": "c1", "add_reply_id": "r1",
         }
 
 

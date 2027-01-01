@@ -44,6 +44,7 @@ if _OLD_CONFIG_DIR.is_dir() and not CONFIG_DIR.exists():
     CONFIG_DIR.parent.mkdir(parents=True, exist_ok=True)
     _OLD_CONFIG_DIR.rename(CONFIG_DIR)
 
+DOC_MIME = "application/vnd.google-apps.document"
 SPREADSHEET_MIME = "application/vnd.google-apps.spreadsheet"
 
 TOKEN_PATH = CONFIG_DIR / "token.json"

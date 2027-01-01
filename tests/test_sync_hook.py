@@ -312,3 +312,19 @@ def test_refused_sync_reaches_the_agent_as_hook_context(mock_update, tmp_path, c
     assert context["hookEventName"] == "PostToolUse"
     assert "SYNC: skipped" in context["additionalContext"] and str(f) in err
     assert f.read_text().endswith("Agent edit\n")
+
+
+def test_failed_push_is_recorded_for_the_edit_notice(tmp_path):
+    """The hook exits 0, but its push may have written part of the file."""
+    from gdoc.state import load_state, save_state
+
+    state = load_state("abc123")
+    state.last_revisions = {"": {"id": "r1", "at": "2026-01-01T00:00:00Z"}}
+    save_state("abc123", state)
+    f = tmp_path / "spec.md"
+    f.write_text("---\ngdoc: abc123\ngdoc-revision: r1\ntitle: T\n---\nBody text")
+    with patch("sys.stdin", _stdin_json(str(f))), patch(
+        "gdoc.api.drive.update_doc_content", side_effect=RuntimeError("cut off"),
+    ):
+        assert cmd_sync_hook(_make_args()) == 0
+    assert load_state("abc123").last_revisions[""]["unsure"] is True

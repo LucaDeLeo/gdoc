@@ -729,7 +729,9 @@ def api(mocker):
         "gdoc.api.docs.get_document_with_tabs",
         side_effect=[_doc(_tab(*STD)), _doc(NESTED)],
     )
-    write = mocker.patch("gdoc.api.docs.batch_update_pinned")
+    write = mocker.patch(
+        "gdoc.api.docs.batch_update_pinned", return_value="rev2",
+    )
     mocker.patch("gdoc.api.drive.get_file_version", return_value={"version": 9})
     state = mocker.patch("gdoc.state.update_state_after_command")
     return SimpleNamespace(get=get, write=write, state=state)

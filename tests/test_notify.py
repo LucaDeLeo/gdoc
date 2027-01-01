@@ -167,7 +167,10 @@ class TestPreFlightChanges:
     @patch("gdoc.api.comments.list_comments", return_value=[])
     @patch("gdoc.api.drive.get_file_version")
     @patch("gdoc.state.load_state")
-    def test_doc_edited_detection(self, mock_load, mock_ver, mock_comments, capsys):
+    def test_version_only_move_is_a_soft_notice(
+        self, mock_load, mock_ver, mock_comments, capsys,
+    ):
+        """With no Docs revision to compare, a new Drive version is only a hint."""
         mock_load.return_value = self._make_state(last_version=847)
         mock_ver.return_value = {
             "version": 851,
@@ -176,17 +179,15 @@ class TestPreFlightChanges:
         }
 
         result = pre_flight("doc1")
-        assert result.doc_edited
+        assert result.may_have_changed and not result.doc_edited
         assert result.has_conflict
         assert result.editor == "alice@co.com"
         assert result.old_version == 847
         assert result.new_version == 851
 
         err = capsys.readouterr().err
-        assert "doc edited" in err
-        assert "alice@co.com" in err
-        assert "v847" in err
-        assert "v851" in err
+        assert ("may have been changed outside gdoc by alice@co.com (v847 → v851)"
+                in err)
 
     @patch("gdoc.api.comments.list_comments")
     @patch("gdoc.api.drive.get_file_version")

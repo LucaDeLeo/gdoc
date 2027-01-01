@@ -106,7 +106,7 @@ class TestNewFromFile:
         cmd_new(args)
         mock_update.assert_called_once_with(
             "new_doc_123", None, command="new",
-            quiet=False, command_version=1,
+            quiet=False, command_version=1, command_revision="",
         )
 
     @patch("gdoc.state.update_state_after_command")
@@ -302,7 +302,7 @@ class TestNewFromFileWithImages:
         mock_version.assert_called_once_with("new_doc_123")
         mock_update.assert_called_once_with(
             "new_doc_123", None, command="new",
-            quiet=False, command_version=9,
+            quiet=False, command_version=9, command_revision="",
         )
 
     @patch(
@@ -355,5 +355,5 @@ class TestNewFromFileWithImages:
 
         mock_update.assert_called_once_with(
             "new_doc_123", None, command="new",
-            quiet=False, command_version=1,
+            quiet=False, command_version=1, command_revision="",
         )

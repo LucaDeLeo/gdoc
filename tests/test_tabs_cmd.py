@@ -277,7 +277,7 @@ class TestAddTab:
         mock_pf.assert_called_once_with("abc123", quiet=False)
         mock_update.assert_called_once_with(
             "abc123", change_info, command="add-tab", quiet=False,
-            command_version=10,
+            command_version=10, command_revision="",
         )
 
     @patch("gdoc.api.docs.get_docs_service")
@@ -327,7 +327,7 @@ def rename_mocks(mocker):
         tabs=mocker.patch(
             "gdoc.api.docs.get_document_with_tabs", return_value=_RENAME_DOC,
         ),
-        rename=mocker.patch("gdoc.api.docs.rename_tab"),
+        rename=mocker.patch("gdoc.api.docs.rename_tab", return_value="r8"),
         pre_flight=mocker.patch("gdoc.notify.pre_flight", return_value=None),
         version=mocker.patch(
             "gdoc.api.drive.get_file_version", return_value={"version": 10},
