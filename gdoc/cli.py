@@ -32,6 +32,26 @@ class GdocArgumentParser(argparse.ArgumentParser):
         print(f"ERR: {message}", file=sys.stderr)
         sys.exit(3)
 
+    def parse_known_args(self, args=None, namespace=None):
+        ns, extras = super().parse_known_args(args, namespace)
+        sub_action = next(
+            (a for a in self._actions if isinstance(a, argparse._SubParsersAction)),
+            None,
+        )
+        if sub_action is not None:
+            command = getattr(ns, "command", None)
+            subparser = sub_action.choices.get(command) if command else None
+            if subparser is not None:
+                accepts_account = any(
+                    "--account" in a.option_strings for a in subparser._actions
+                )
+                if accepts_account:
+                    if not hasattr(ns, "account"):
+                        ns.account = os.environ.get("GDOC_ACCOUNT")
+                elif hasattr(ns, "account"):
+                    self.error(f"--account is not supported for '{command}'")
+        return ns, extras
+
 
 def _truncate_bytes(text: str, max_bytes: int) -> str:
     """Truncate text to at most max_bytes UTF-8 bytes.
@@ -6122,7 +6142,7 @@ def build_parser() -> GdocArgumentParser:
         "--version", action="version", version=f"gdoc {__version__}",
     )
 
-    # Global output mode flags via a parent parser so they work
+    # Global output mode and account flags via a parent parser so they work
     # both before and after the subcommand name.
     output_parent = argparse.ArgumentParser(add_help=False)
     output_group = output_parent.add_mutually_exclusive_group()
@@ -6137,13 +6157,18 @@ def build_parser() -> GdocArgumentParser:
         "--plain", action="store_true", default=argparse.SUPPRESS,
         help="Stable TSV output",
     )
+    account_help = (
+        "Google account name for multi-account support "
+        "(e.g. work, personal, or an email)"
+    )
     output_parent.add_argument(
         "--account",
-        default=os.environ.get("GDOC_ACCOUNT"),
-        help="Google account name for multi-account support (e.g. work, personal, or an email)",
+        default=argparse.SUPPRESS,
+        help=account_help,
     )
 
-    # Also add to the top-level parser for `gdoc --json <cmd>` form
+    # Also add to the top-level parser for `gdoc --json <cmd>` /
+    # `gdoc --account <name> <cmd>` form
     top_output_group = parser.add_mutually_exclusive_group()
     top_output_group.add_argument("--json", action="store_true", help="JSON output")
     top_output_group.add_argument(
@@ -6151,6 +6176,11 @@ def build_parser() -> GdocArgumentParser:
     )
     top_output_group.add_argument(
         "--plain", action="store_true", help="Stable TSV output"
+    )
+    parser.add_argument(
+        "--account",
+        default=argparse.SUPPRESS,
+        help=account_help,
     )
 
     parser.add_argument(
@@ -6189,7 +6219,7 @@ def build_parser() -> GdocArgumentParser:
     )
     mcp_p.add_argument(
         "--account",
-        default=os.environ.get("GDOC_ACCOUNT"),
+        default=argparse.SUPPRESS,
         help="Google account to use for every tool call",
     )
     mcp_p.set_defaults(func=cmd_mcp)

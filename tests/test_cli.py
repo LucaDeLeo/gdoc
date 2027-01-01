@@ -5,7 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from gdoc import __version__
+from gdoc import __version__, util
+from gdoc.cli import build_parser, run_argv
 
 REPO_ROOT = str(Path(__file__).resolve().parent.parent)
 
@@ -99,6 +100,7 @@ class TestHelpText:
         assert "auth" in result.stdout
         assert "cat" in result.stdout
         assert "edit" in result.stdout
+        assert "--account" in result.stdout
 
     def test_auth_help_shows_no_browser(self):
         result = run_gdoc("auth", "--help")
@@ -188,6 +190,118 @@ class TestDeleteCommentForceFlag:
         result = run_gdoc("delete-comment", "--help")
         assert result.returncode == 0
         assert "--force" in result.stdout
+
+
+class TestAccountFlag:
+    def test_account_before_subcommand(self, monkeypatch):
+        monkeypatch.delenv("GDOC_ACCOUNT", raising=False)
+        args = build_parser().parse_args(["--account", "personal", "cat", "DOC"])
+        assert args.command == "cat"
+        assert args.doc == "DOC"
+        assert args.account == "personal"
+
+    def test_account_after_subcommand(self, monkeypatch):
+        monkeypatch.delenv("GDOC_ACCOUNT", raising=False)
+        args = build_parser().parse_args(["cat", "--account", "personal", "DOC"])
+        assert args.command == "cat"
+        assert args.doc == "DOC"
+        assert args.account == "personal"
+
+    def test_account_before_subcommand_overrides_env(self, monkeypatch):
+        monkeypatch.setenv("GDOC_ACCOUNT", "work")
+        args = build_parser().parse_args(["--account", "personal", "cat", "DOC"])
+        assert args.command == "cat"
+        assert args.doc == "DOC"
+        assert args.account == "personal"
+
+    def test_account_after_subcommand_overrides_env(self, monkeypatch):
+        monkeypatch.setenv("GDOC_ACCOUNT", "work")
+        args = build_parser().parse_args(["cat", "--account", "personal", "DOC"])
+        assert args.command == "cat"
+        assert args.doc == "DOC"
+        assert args.account == "personal"
+
+    def test_account_defaults_to_env_when_omitted(self, monkeypatch):
+        monkeypatch.setenv("GDOC_ACCOUNT", "work")
+        args = build_parser().parse_args(["cat", "DOC"])
+        assert args.account == "work"
+
+    def test_account_defaults_to_none_when_omitted_and_no_env(self, monkeypatch):
+        monkeypatch.delenv("GDOC_ACCOUNT", raising=False)
+        args = build_parser().parse_args(["cat", "DOC"])
+        assert args.account is None
+
+    def test_account_before_and_after_mcp(self, monkeypatch):
+        monkeypatch.setenv("GDOC_ACCOUNT", "work")
+        before = build_parser().parse_args(["--account", "personal", "mcp"])
+        after = build_parser().parse_args(["mcp", "--account", "personal"])
+        omitted = build_parser().parse_args(["mcp"])
+        assert before.account == "personal"
+        assert after.account == "personal"
+        assert omitted.account == "work"
+
+        monkeypatch.delenv("GDOC_ACCOUNT", raising=False)
+        assert build_parser().parse_args(["mcp"]).account is None
+
+    def test_account_after_subcommand_overrides_before_subcommand(self, monkeypatch):
+        monkeypatch.delenv("GDOC_ACCOUNT", raising=False)
+        args = build_parser().parse_args(
+            ["--account", "work", "cat", "--account", "personal", "DOC"]
+        )
+        assert args.account == "personal"
+
+    def test_account_env_not_applied_to_commands_without_account(self, monkeypatch):
+        monkeypatch.setenv("GDOC_ACCOUNT", "bad/name")
+        for command in ("update", "_sync-hook", "_pull-hook"):
+            args = build_parser().parse_args([command])
+            assert getattr(args, "account", None) is None
+
+    def test_account_before_command_without_account_rejected(self, monkeypatch):
+        monkeypatch.delenv("GDOC_ACCOUNT", raising=False)
+        for command in ("update", "_sync-hook", "_pull-hook"):
+            result = run_gdoc("--account", "personal", command)
+            assert result.returncode == 3
+            assert f"--account is not supported for '{command}'" in result.stderr
+
+    def test_account_before_subcommand_accepted_by_cli(self):
+        result = run_gdoc("--account", "personal", "cat", "--help")
+        assert result.returncode == 0
+        assert "usage: gdoc cat" in result.stdout
+
+    def test_run_argv_selects_account_from_either_position_or_defaults(
+        self, monkeypatch
+    ):
+        seen: list[str | None] = []
+
+        def fake_cat(args):
+            seen.append(util.resolve_account())
+            return 0
+
+        monkeypatch.setattr("gdoc.cli.cmd_cat", fake_cat)
+        monkeypatch.setattr("gdoc.util.get_default_account", lambda: "default-acct")
+
+        try:
+            monkeypatch.setenv("GDOC_ACCOUNT", "env-acct")
+            util.set_active_account(None)
+            assert run_argv(
+                ["--account", "personal", "cat", "DOC"], check_updates=False
+            ) == 0
+
+            util.set_active_account(None)
+            assert run_argv(
+                ["cat", "--account", "personal", "DOC"], check_updates=False
+            ) == 0
+
+            util.set_active_account(None)
+            assert run_argv(["cat", "DOC"], check_updates=False) == 0
+
+            monkeypatch.delenv("GDOC_ACCOUNT", raising=False)
+            util.set_active_account(None)
+            assert run_argv(["cat", "DOC"], check_updates=False) == 0
+        finally:
+            util.set_active_account(None)
+
+        assert seen == ["personal", "personal", "env-acct", "default-acct"]
 
 
 class TestErrorFormat:
