@@ -6,6 +6,11 @@ All notable changes to `gdoc` are documented here. This project follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `--account` now works before the subcommand as well as after it
+  (`gdoc --account work cat DOC`), and `gdoc --help` lists it.
+
 ## [0.25.0] — 2026-12-28
 
 ### Added
