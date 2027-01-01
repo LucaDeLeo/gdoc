@@ -250,6 +250,19 @@ class TestAccountFlag:
         )
         assert args.account == "personal"
 
+    def test_account_env_not_applied_to_commands_without_account(self, monkeypatch):
+        monkeypatch.setenv("GDOC_ACCOUNT", "bad/name")
+        for command in ("update", "_sync-hook", "_pull-hook"):
+            args = build_parser().parse_args([command])
+            assert getattr(args, "account", None) is None
+
+    def test_account_before_command_without_account_rejected(self, monkeypatch):
+        monkeypatch.delenv("GDOC_ACCOUNT", raising=False)
+        for command in ("update", "_sync-hook", "_pull-hook"):
+            result = run_gdoc("--account", "personal", command)
+            assert result.returncode == 3
+            assert f"--account is not supported for '{command}'" in result.stderr
+
     def test_account_before_subcommand_accepted_by_cli(self):
         result = run_gdoc("--account", "personal", "cat", "--help")
         assert result.returncode == 0

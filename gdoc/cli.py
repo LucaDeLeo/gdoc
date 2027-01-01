@@ -26,6 +26,26 @@ class GdocArgumentParser(argparse.ArgumentParser):
         print(f"ERR: {message}", file=sys.stderr)
         sys.exit(3)
 
+    def parse_known_args(self, args=None, namespace=None):
+        ns, extras = super().parse_known_args(args, namespace)
+        sub_action = next(
+            (a for a in self._actions if isinstance(a, argparse._SubParsersAction)),
+            None,
+        )
+        if sub_action is not None:
+            command = getattr(ns, "command", None)
+            subparser = sub_action.choices.get(command) if command else None
+            if subparser is not None:
+                accepts_account = any(
+                    "--account" in a.option_strings for a in subparser._actions
+                )
+                if accepts_account:
+                    if not hasattr(ns, "account"):
+                        ns.account = os.environ.get("GDOC_ACCOUNT")
+                elif hasattr(ns, "account"):
+                    self.error(f"--account is not supported for '{command}'")
+        return ns, extras
+
 
 def _truncate_bytes(text: str, max_bytes: int) -> str:
     """Truncate text to at most max_bytes UTF-8 bytes.
@@ -6047,7 +6067,7 @@ def build_parser() -> GdocArgumentParser:
     )
     parser.add_argument(
         "--account",
-        default=os.environ.get("GDOC_ACCOUNT"),
+        default=argparse.SUPPRESS,
         help=account_help,
     )
 
