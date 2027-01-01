@@ -452,11 +452,27 @@ On subsequent interactions:
 
 ```
 --- since last interaction (12 min ago) ---
- ✎ doc edited by bob@example.com (v4 → v6)
+ ✎ text may have been edited outside gdoc too (not your own write); comment activity hides whether it was
  💬 new comment #abc by carol@example.com: "Should we add error handling here?"
  ✓ comment #def resolved by alice@example.com
 ---
 ```
+
+The `✎` line is about edits made outside gdoc, even when they come from the same
+Google account gdoc uses:
+
+- **`edited outside gdoc by NAME (not your own write)`**: a Google Doc's content
+  revision moved and gdoc didn't move it. The name is left out until Drive shows
+  who made a change since the last command, which can take minutes.
+- **`text may have been edited outside gdoc too …`**: comments changed as well.
+  Comments move the revision just as text does, so gdoc can't tell whether the
+  text changed.
+- **`may have been edited outside gdoc, or by a gdoc command that failed partway`**:
+  the last write failed after Google may have saved part of it.
+- **`may have been changed outside gdoc (v4 → v6)`**: only Drive's version moved.
+  Spreadsheets, other files, and Docs you can't edit have no revision to
+  compare. The version also moves for changes that aren't edits, and can count
+  gdoc's own write late.
 
 If nothing changed, no banner is printed. Each comment-update category shows at
 most three previews, with an omitted count and a command for full details.

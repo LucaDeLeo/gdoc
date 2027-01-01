@@ -6,6 +6,27 @@ All notable changes to `gdoc` are documented here. This project follows
 
 ## [Unreleased]
 
+### Changed
+
+- **The edit notice says when the edit wasn't the caller's own, and no longer
+  appears when nobody edited.** `✎ doc edited by NAME (v6 → v9)` read like the
+  agent's own activity, since gdoc runs under its user's account, and it
+  compared Drive's `version`, which can trail the content by minutes and
+  moves without edits. For a Google Doc, gdoc now compares the content revision
+  on every command that isn't `--quiet` (one more small request) and prints
+  `✎ edited outside gdoc by NAME (not your own write)`. The name is left out
+  until Drive shows a change made since the last command. If comments changed
+  too, the line says only that the text may have been edited. Spreadsheets, other files and
+  Docs without a readable revision still compare the version, now worded
+  `may have been changed outside gdoc`. An edit that lands while gdoc is
+  writing text is reported by the next command. Each account keeps its own revision,
+  so switching `--account` is not reported as an edit.
+- gdoc's own replies are no longer reported as new by the next command.
+- The `WARN: doc changed since last interaction` line of `edit`, `suggest`,
+  `insert-image` and `replace-image` follows the same revision check, and
+  `nest`'s `WARN: doc changed since last read` no longer appears when only
+  Drive's version moved.
+
 ## [0.25.0] — 2026-12-28
 
 ### Added

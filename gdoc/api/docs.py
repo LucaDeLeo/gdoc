@@ -1856,6 +1856,11 @@ def get_document(doc_id: str) -> dict:
         _translate_http_error(e, doc_id)
 
 
+def get_revision_id(doc_id: str) -> str:
+    """The document's current content revision ("" without edit access)."""
+    return get_document_structure(doc_id, fields="revisionId").get("revisionId", "")
+
+
 def _utf16_len(ch: str) -> int:
     """Width of one code point in UTF-16 code units (Docs API indices)."""
     return 2 if ord(ch) > 0xFFFF else 1
@@ -3121,8 +3126,10 @@ class StaleRevisionError(GdocError):
 
 def batch_update_pinned(
     doc_id: str, requests: list[dict], revision_id: str,
-) -> None:
+) -> str:
     """Run one batchUpdate pinned to *revision_id* (all requests or none).
+
+    Returns the acknowledged revision ID ("" when Google sent none).
 
     A stale revision (someone edited since the read) becomes a clear
     "re-run it" error instead of a raw 400. A 5xx or a failure in transit
@@ -3140,7 +3147,7 @@ def batch_update_pinned(
     # anything is sent, so it must not read as an unknown outcome.
     service = get_docs_service()
     try:
-        service.documents().batchUpdate(
+        result = service.documents().batchUpdate(
             documentId=doc_id,
             body={
                 "requests": requests,
@@ -3172,6 +3179,8 @@ def batch_update_pinned(
             f"the write failed in transit ({str(e) or type(e).__name__}). "
             f"{unknown}"
         )
+    revision = result.get("writeControl", {}).get("requiredRevisionId", "")
+    return revision if isinstance(revision, str) else ""
 
 
 def find_object_tab(doc: dict, object_id: str) -> str | None:

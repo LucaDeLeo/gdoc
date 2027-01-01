@@ -39,7 +39,7 @@ uv sync --extra dev
    - `api/sheets.py` — Sheets v4: spreadsheet metadata, value reads and writes
    - `api/errors.py` — `raise_if_service_disabled()`, called first in every 403 handler: Google reports an API not enabled in the Cloud project as 403 (`SERVICE_DISABLED`), and this names the API and its enable link instead of "Permission denied"
 
-3. **Awareness system** (`gdoc/state.py` + `gdoc/notify.py`): Tracks per-document state in `~/.config/gdoc/state/{doc_id}.json`. Before most commands, `pre_flight()` detects changes (edits, new comments, resolved/reopened) since last interaction and prints a banner to stderr. The `write` command uses version tracking to prevent conflicts (blocks unless `--force`).
+3. **Awareness system** (`gdoc/state.py` + `gdoc/notify.py`): Tracks per-document state in `~/.config/gdoc/state/{doc_id}.json`. Before most commands, `pre_flight()` detects changes (edits, new comments, resolved/reopened) since last interaction and prints a banner to stderr. Doc edits are detected by the Docs `revisionId` saved per account in `last_revisions`; a handler that writes to a Doc must record the new one (`_record_acknowledged_write`/`_record_revision` when Google acknowledges it, else `command_revision=_revision_after_write(...)`), or the next command reports gdoc's own write as an outside edit. The `write` command uses version tracking to prevent conflicts (blocks unless `--force`).
 
 4. **Formatting** (`gdoc/format.py`): Three output modes — `terse` (default), `verbose` (`--verbose`), `json` (`--json`). These flags are mutually exclusive. Errors always go to stderr as `ERR: <message>`, even in `--json` mode.
 
